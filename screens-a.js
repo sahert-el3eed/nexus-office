@@ -167,7 +167,8 @@ NX.register('employee', {
       '<div><h1>' + NX.esc(e.name) + '</h1><div class="sub">' + NX.esc(e.position) + ' · ' + NX.esc(e.department) + '</div></div></div>' +
       '<div class="spacer"></div>' +
       '<button class="btn" data-act="go" data-screen="employees">رجوع</button>' +
-      (isDir ? '' : '<button class="btn" data-act="msgPerson" data-id="' + NX.attr(e.id) + '">مراسلة</button>' +
+      (isDir ? '' : '<button class="btn" data-act="msgPerson" data-id="' + NX.attr(e.id) + '">مراسلة (المالك)</button>' +
+        '<button class="btn" data-act="msgAsDirector" data-id="' + NX.attr(e.id) + '">محادثة المدير ↔ الموظف</button>' +
         '<button class="btn" data-act="editEmployee" data-id="' + NX.attr(e.id) + '">تعديل البيانات</button>') +
       '<button class="btn primary" data-act="assignTo" data-id="' + NX.attr(e.id) + '">إسناد مهمة</button></div>';
 

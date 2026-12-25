@@ -230,3 +230,23 @@ NX.act.newChannel = function () {
     }
   });
 };
+
+NX.act.msgAsDirector = function (d) {
+  const emp = NX.empById(d.id);
+  if (!emp) return;
+  NX.channelList();
+  const mem = [NX.state.director.id, emp.id];
+  let ch = NX.state.channels.filter(function (c) {
+    return c.type === 'director-employee' && (c.members || []).join(',') === mem.join(',');
+  })[0];
+  if (!ch) {
+    ch = { id: NX.uid('chn'), type: 'director-employee', name: NX.state.director.name + ' ↔ ' + emp.name, members: mem, createdAt: NX.now() };
+    NX.state.channels.push(ch);
+    NX.log('أنشأ قناة مدير-موظف', 'channel', ch.id, emp.name);
+    NX.save();
+  }
+  NX.closeModal();
+  NX.ui.role = 'director';
+  document.querySelectorAll('.role-btn').forEach(function (x) { x.classList.toggle('active', x.dataset.role === 'director'); });
+  NX.go('chat', { channel: ch.id });
+};
