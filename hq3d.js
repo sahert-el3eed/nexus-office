@@ -71,7 +71,7 @@ function plate(lines, w, h, opts) {
 
 function sprite(lines, w, h, opts) {
   const t = plateTexture(lines, opts);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: true, alphaTest: 0.35 }));
   sp.scale.set(w, h, 1);
   return sp;
 }
@@ -218,9 +218,9 @@ function roomLabels(root, opts) {
   };
   Object.keys(labels).forEach(function (k) {
     const l = labels[k];
-    const sp = sprite([{ text: l[0], size: 44, bold: true, y: 150 },
-      { text: '', size: 20, y: 200 }], 3.4, 1.7, { bg: 'rgba(15,30,61,0.86)', w: 512, h: 256, radius: 26, border: 'rgba(106,168,247,0.5)' });
-    sp.position.set(l[1], 3.9, l[2]);
+    const sp = sprite([{ text: l[0], size: 52, bold: true, y: 140, color: '#eaf2ff' }],
+      2.6, 0.9, { bg: '#12294b', w: 512, h: 176, radius: 0, border: '#3f6fae' });
+    sp.position.set(l[1], 4.3, l[2]);
     root.add(sp);
   });
 }
@@ -244,11 +244,6 @@ function buildWorkstation(root, emp, x, z, rotY, opts) {
   // لوحة الاسم: شريحة صغيرة على المكتب + بطاقة عائمة فوق الموظف
   const lv = opts.level || { level: 1, name: 'مبتدئ' };
   const openCount = opts.openCount || 0;
-  const chip = sprite([
-    { text: 'L' + lv.level + ' · ' + (opts.xp || 0) + ' XP', size: 42, bold: true, y: 130, color: '#ffffff' }
-  ], 1.05, 0.35, { bg: 'rgba(15,30,61,0.94)', w: 512, h: 160, radius: 26, border: 'rgba(106,168,247,0.6)' });
-  chip.position.set(0, 1.06, 0.42);
-  g.add(chip);
 
   // الشخص
   const p = person(color, statusColor(busy));
@@ -258,10 +253,11 @@ function buildWorkstation(root, emp, x, z, rotY, opts) {
 
   // اسم عائم فوق الشخص
   const tag = sprite([
-    { text: emp.name, size: 34, bold: true, y: 78, color: '#ffffff' },
-    { text: emp.position, size: 20, y: 132, color: '#a9c2e6' },
-    { text: busy ? ('مشغول · ' + openCount + ' مهمة') : 'متاح', size: 22, bold: true, y: 186, color: busy ? '#f0b445' : '#4fd6a8' }
-  ], 1.9, 0.95, { bg: 'rgba(15,30,61,0.9)', w: 448, h: 256, radius: 22, border: 'rgba(106,168,247,0.45)' });
+    { text: emp.name, size: 40, bold: true, y: 62, color: '#ffffff' },
+    { text: emp.position, size: 22, y: 112, color: '#a9c2e6' },
+    { text: 'L' + lv.level + ' · ' + (opts.xp || 0) + ' XP', size: 22, y: 158, color: '#6aa8f7' },
+    { text: busy ? ('مشغول · ' + openCount + ' مهمة') : 'متاح', size: 26, bold: true, y: 206, color: busy ? '#f0b445' : '#4fd6a8' }
+  ], 1.85, 0.92, { bg: '#0f1e3d', w: 448, h: 256, radius: 0, border: '#2f6fed' });
   tag.position.set(0.15, 2.32, 1.05);
   g.add(tag);
 
