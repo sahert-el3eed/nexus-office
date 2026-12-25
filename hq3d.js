@@ -313,15 +313,19 @@ function buildDirectorOffice(root, opts) {
   win.position.set(cx, 2.0, cz - 5.45);
   g.add(win);
 
-  // المدير نفسه + لوحة إجراءات
-  const dir = person(0x1b2f52, COL.amber);
+  // المدير نفسه + لوحة إجراءات — الحالة من السجلات لا من الشكل
+  const c0 = opts.counts || {};
+  const dirBusy = (c0.pendingApprovals || 0) > 0 || (c0.overdueTasks || 0) > 0;
+  const dir = person(0x1b2f52, statusColor(dirBusy));
   dir.position.set(cx + 0.2, 0, cz + 0.4);
   dir.rotation.y = Math.PI;
   g.add(dir);
   const dtag = sprite([
-    { text: opts.director.name, size: 34, bold: true, y: 120, color: '#ffffff' },
-    { text: 'المدير الإداري التنفيذي', size: 22, y: 172, color: '#a9c2e6' }
-  ], 1.9, 0.95, { bg: 'rgba(15,30,61,0.85)', w: 448, h: 256, radius: 20, border: 'rgba(106,168,247,0.5)' });
+    { text: opts.director.name, size: 40, bold: true, y: 62, color: '#ffffff' },
+    { text: 'المدير الإداري التنفيذي', size: 22, y: 112, color: '#a9c2e6' },
+    { text: dirBusy ? ('بانتظار قراره · ' + (c0.pendingApprovals || 0) + ' موافقة · ' + (c0.overdueTasks || 0) + ' متأخرة') : 'لا شيء بانتظاره',
+      size: 22, bold: true, y: 176, color: dirBusy ? '#f0b445' : '#4fd6a8' }
+  ], 2.1, 1.05, { bg: '#0f1e3d', w: 512, h: 256, radius: 0, border: '#2f6fed' });
   dtag.position.set(cx + 0.2, 2.4, cz + 0.4);
   g.add(dtag);
 
