@@ -1,0 +1,341 @@
+/* ============================================================
+   NEXUS OFFICE — الشاشات (أ): لوحة التحكم، الموظفون، المهام
+   ============================================================ */
+
+/* ============================ لوحة التحكم ============================ */
+NX.register('dashboard', {
+  title: 'لوحة التحكم التنفيذية',
+  render: function () {
+    const c = NX.counts();
+    const t = NX.state.tasks;
+    const lastReport = NX.state.reports[0];
+    const levels = NX.state.settings.levels;
+
+    const statusItems = NX.TASK_STATUSES.map(function (s) {
+      const n = t.filter(function (x) { return x.status === s.key; }).length;
+      const colors = { pending: '#94a3b8', assigned: '#3b82f6', in_progress: '#2f6fed', under_review: '#e0a53c', blocked: '#e06055', completed: '#18a077', rejected: '#c03cc9' };
+      return { label: s.label, value: n, color: colors[s.key] };
+    });
+
+    const perf = NX.state.employees.map(function (e) {
+      const done = t.filter(function (x) { return x.assigneeId === e.id && x.status === 'completed'; }).length;
+      return { label: e.name.split(' ')[0], value: done, color: '#2f6fed' };
+    }).sort(function (a, b) { return b.value - a.value; }).slice(0, 8);
+
+    const xpItems = NX.state.employees.map(function (e) {
+      return { label: e.name.split(' ')[0], value: NX.empXp(e.id), color: '#5b3fbf' };
+    }).sort(function (a, b) { return b.value - a.value; }).slice(0, 8);
+
+    const months = [];
+    const now = new Date();
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = NX.monthKey(d);
+      const n = t.filter(function (x) { return x.completedAt && NX.monthKey(x.completedAt) === key; }).length;
+      months.push({ label: new Intl.DateTimeFormat(NX.LOC, { month: 'short' }).format(d), value: n });
+    }
+
+    const levelDist = levels.map(function (l) {
+      const n = NX.state.employees.filter(function (e) { return NX.levelInfo(NX.empXp(e.id)).level === l.level; }).length;
+      return { label: 'L' + l.level + ' ' + l.name, value: n, color: '#2f6fed' };
+    });
+
+    let html = '<div class="page-head"><div><h1>لوحة التحكم التنفيذية</h1>' +
+      '<div class="sub">صورة لحظية من السجلات الفعلية — ' + NX.esc(NX.fmtDateTime(NX.now())) + ' · ' + NX.esc(NX.state.settings.companyName) + '</div></div>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn" data-act="go" data-screen="reports">التقارير</button>' +
+      '<button class="btn primary" data-act="newTask">+ مهمة جديدة</button></div>';
+
+    html += '<div class="grid g4">' +
+      NX.kpi('الموظفون', c.employees, 'من دليل الشركة الرسمي', 'accent') +
+      NX.kpi('مهام نشطة', c.activeTasks, 'مُسندة · قيد التنفيذ · مراجعة · متعطلة') +
+      NX.kpi('مهام مكتملة', c.completedTasks, 'بعد اعتماد المدير', 'good') +
+      NX.kpi('مهام بالانتظار', c.pendingTasks, 'لم تبدأ بعد') +
+      NX.kpi('مهام متأخرة', c.overdueTasks, 'تجاوزت الموعد النهائي', c.overdueTasks ? 'bad' : '') +
+      NX.kpi('مشاريع نشطة', c.activeProjects, 'غير مكتملة أو مؤرشفة') +
+      NX.kpi('مشكلات مفتوحة', c.openProblems, 'لم تُحل بعد', c.openProblems ? 'warn' : '') +
+      NX.kpi('موافقات معلّقة', c.pendingApprovals, 'بانتظار قرار المالك', c.pendingApprovals ? 'warn' : '') +
+      '</div>';
+
+    html += '<div class="grid g-2-1 mt">' +
+      '<div class="card"><div class="card-h"><h3>توزيع المهام على الحالات</h3><div class="spacer"></div>' +
+      '<span class="xs muted">' + t.length + ' مهمة مسجّلة</span></div>' +
+      (t.length ? NX.chartBars(statusItems, { width: 560, height: 200 }) : NX.empty('لا توجد مهام مسجّلة بعد. الشركة تبدأ فارغة وتُملأ بالعمل الحقيقي فقط.', '◌')) +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h3>آخر تقرير تنفيذي</h3></div>' +
+      (lastReport
+        ? '<div class="tl-t">' + NX.esc(lastReport.title) + '</div><div class="tl-m">' + NX.fmtDateTime(lastReport.ts) + '</div>' +
+          '<div class="divider"></div><p class="small muted">' + NX.esc(lastReport.summary || '') + '</p>' +
+          '<button class="btn sm" data-act="openReport" data-id="' + NX.attr(lastReport.id) + '">فتح التقرير</button>'
+        : '<div class="note">لم يُنشأ أي تقرير بعد. التقرير يُبنى من سجلات حقيقية، ولن يعرض نشاطًا غير موجود.</div>' +
+          '<button class="btn sm mt-s" data-act="genReport">إنشاء تقرير الآن</button>') +
+      '</div></div>';
+
+    html += '<div class="grid g2 mt">' +
+      '<div class="card"><div class="card-h"><h3>أداء الموظفين — مهام مكتملة</h3></div>' +
+        (t.filter(function (x) { return x.status === 'completed'; }).length ? NX.chartBars(perf, { width: 520, height: 190 }) : NX.empty('لا يوجد عمل مكتمل بعد')) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>تقدّم الخبرة XP</h3></div>' +
+        (NX.state.xpTx.length ? NX.chartBars(xpItems, { width: 520, height: 190 }) : NX.empty('لم تُمنح أي خبرة بعد — الخبرة تُمنح فقط على إنجاز موثّق')) + '</div>' +
+      '</div>';
+
+    html += '<div class="grid g-1-2 mt">' +
+      '<div class="card"><div class="card-h"><h3>توزيع المستويات</h3></div>' + NX.chartBars(levelDist, { width: 420, height: 190 }) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>تقدّم المشاريع</h3><div class="spacer"></div>' +
+        '<button class="btn sm" data-act="go" data-screen="projects">كل المشاريع</button></div>' +
+        (NX.state.projects.length ? NX.state.projects.slice(0, 6).map(function (p) {
+          const pct = NX.projectProgress(p);
+          return '<div style="margin-bottom:10px"><div class="row"><strong class="small">' + NX.esc(p.title) + '</strong>' +
+            '<span class="right xs muted">' + pct + '%</span></div>' + NX.progressBar(pct) + '</div>';
+        }).join('') : NX.empty('لا توجد مشاريع بعد')) + '</div>' +
+      '</div>';
+
+    html += '<div class="grid g2 mt">' +
+      '<div class="card"><div class="card-h"><h3>الإنتاجية الشهرية — مهام مكتملة</h3></div>' + NX.chartLine(months, { width: 520, height: 180 }) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>نظرة على تطوير الموظفين</h3><div class="spacer"></div>' +
+        '<button class="btn sm" data-act="go" data-screen="hr">الموارد البشرية</button></div>' +
+        NX.state.employees.map(function (e) {
+          const l = NX.levelInfo(NX.empXp(e.id));
+          return '<div class="mini-emp">' + NX.avatar(e, 'sm') +
+            '<div style="flex:1"><div class="row"><strong class="small">' + NX.esc(e.name) + '</strong>' +
+            '<span class="right xs muted">L' + l.level + ' · ' + NX.empXp(e.id) + ' XP</span></div>' +
+            '<div class="xp-bar" style="margin-top:3px"><i style="width:' + l.pct + '%"></i></div></div></div>';
+        }).join('') + '</div>' +
+      '</div>';
+
+    return html;
+  }
+});
+
+NX.kpi = function (label, val, sub, cls) {
+  return '<div class="kpi ' + (cls || '') + '"><div class="k-label">' + NX.esc(label) + '</div>' +
+    '<div class="k-val">' + NX.esc(String(val)) + '</div><div class="k-sub">' + NX.esc(sub || '') + '</div></div>';
+};
+
+/* ============================ الموظفون ============================ */
+NX.register('employees', {
+  title: 'الموظفون',
+  render: function () {
+    const emps = NX.state.employees;
+    let html = '<div class="page-head"><div><h1>دليل الموظفين</h1>' +
+      '<div class="sub">' + emps.length + ' موظفًا · كل موظف له ملف وخبرة وسجل مهام مستقل</div></div>' +
+      '<div class="spacer"></div><button class="btn primary" data-act="newEmployee">+ موظف</button></div>';
+
+    html += '<div class="card pad0"><table class="tbl"><thead><tr>' +
+      '<th>الموظف</th><th>القسم</th><th>المستوى</th><th>XP</th><th>مهام مفتوحة</th><th>مكتملة</th><th>الحالة</th><th></th>' +
+      '</tr></thead><tbody>';
+
+    emps.forEach(function (e) {
+      const xp = NX.empXp(e.id);
+      const l = NX.levelInfo(xp);
+      const open = NX.state.tasks.filter(function (t) { return t.assigneeId === e.id && t.status !== 'completed'; }).length;
+      const done = NX.state.tasks.filter(function (t) { return t.assigneeId === e.id && t.status === 'completed'; }).length;
+      html += '<tr class="clickable" data-act="openEmp" data-id="' + NX.attr(e.id) + '">' +
+        '<td>' + NX.personCell(e) + '</td>' +
+        '<td class="small">' + NX.esc(e.department) + '</td>' +
+        '<td><span class="level-chip">L' + l.level + ' · ' + NX.esc(l.name) + '</span></td>' +
+        '<td class="num">' + xp + '</td>' +
+        '<td class="num">' + open + '</td>' +
+        '<td class="num">' + done + '</td>' +
+        '<td><span class="badge-i ' + (open ? 'b-in_progress' : 'b-completed') + '">' + (open ? 'مشغول' : 'متاح') + '</span></td>' +
+        '<td><button class="btn sm" data-act="openEmp" data-id="' + NX.attr(e.id) + '">الملف</button></td></tr>';
+    });
+    html += '</tbody></table></div>';
+
+    html += '<div class="note mt"><strong>الموظفون لا يعملون من داخل التطبيق.</strong> هذا التطبيق هو لوحة الإدارة وسجل الشركة. التنفيذ الفعلي يقوم به المدير الإداري (السيد حازم) خارج التطبيق، ثم يُسجَّل هنا بالدليل. لا يوجد محرك ذكاء اصطناعي داخل الصفحة، ولا تُنسب أي نتيجة لموظف بدون سجل.</div>';
+    return html;
+  }
+});
+
+NX.register('employee', {
+  title: 'ملف الموظف',
+  render: function (p) {
+    const e = NX.empById(p.id) || NX.personById(p.id);
+    if (!e) return NX.empty('الموظف غير موجود');
+    const isDir = e.id === NX.state.director.id;
+    const xp = NX.empXp(e.id);
+    const l = NX.levelInfo(xp);
+    const tasks = NX.state.tasks.filter(function (t) { return t.assigneeId === e.id; });
+    const done = tasks.filter(function (t) { return t.status === 'completed'; });
+    const open = tasks.filter(function (t) { return t.status !== 'completed'; });
+    const tx = NX.state.xpTx.filter(function (t) { return t.employeeId === e.id; }).slice(0, 12);
+    const evals = NX.state.evaluations.filter(function (v) { return v.employeeId === e.id; });
+    const plans = NX.state.devPlans.filter(function (v) { return v.employeeId === e.id; });
+    const promos = NX.state.promotions.filter(function (v) { return v.employeeId === e.id; });
+    const kb = NX.state.knowledge.filter(function (k) { return k.employeeId === e.id; });
+
+    let html = '<div class="page-head"><div class="row" style="gap:14px">' + NX.avatar(e, 'lg') +
+      '<div><h1>' + NX.esc(e.name) + '</h1><div class="sub">' + NX.esc(e.position) + ' · ' + NX.esc(e.department) + '</div></div></div>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn" data-act="go" data-screen="employees">رجوع</button>' +
+      (isDir ? '' : '<button class="btn" data-act="msgPerson" data-id="' + NX.attr(e.id) + '">مراسلة</button>' +
+        '<button class="btn" data-act="editEmployee" data-id="' + NX.attr(e.id) + '">تعديل البيانات</button>') +
+      '<button class="btn primary" data-act="assignTo" data-id="' + NX.attr(e.id) + '">إسناد مهمة</button></div>';
+
+    html += '<div class="grid g4">' +
+      NX.kpi('المستوى', 'L' + l.level + ' · ' + l.name, l.nameEn, 'accent') +
+      NX.kpi('إجمالي XP', xp, 'من إنجازات موثّقة') +
+      NX.kpi('XP للمستوى التالي', l.next ? l.xpToNext : '—', l.next ? ('إلى L' + l.next.level + ' · ' + l.next.name) : 'أعلى مستوى') +
+      NX.kpi('مهام مكتملة', done.length, 'من ' + tasks.length + ' مهمة') +
+      '</div>';
+
+    html += '<div class="grid g-2-1 mt"><div class="card"><div class="card-h"><h3>تقدّم المستوى</h3></div>' +
+      '<div class="row"><span class="level-chip">L' + l.level + ' ' + NX.esc(l.name) + '</span>' +
+      '<span class="right small muted">' + xp + ' XP' + (l.next ? ' / ' + l.next.minXp : '') + '</span></div>' +
+      '<div class="xp-bar mt-s"><i style="width:' + l.pct + '%"></i></div>' +
+      '<div class="divider"></div>' +
+      '<div class="kv"><dt>القسم</dt><dd>' + NX.esc(e.department) + '</dd>' +
+      '<dt>محطة العمل</dt><dd>' + NX.esc(e.workstation) + '</dd>' +
+      '<dt>تاريخ الانضمام</dt><dd>' + NX.fmtDate(e.joinedAt) + '</dd>' +
+      '<dt>الحالة</dt><dd>' + (open.length ? 'مشغول (' + open.length + ' مهمة)' : 'متاح') + '</dd></div>' +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h3>المسؤوليات</h3></div><ul class="list-plain">' +
+      (e.responsibilities || []).map(function (r) { return '<li>' + NX.esc(r) + '</li>'; }).join('') + '</ul></div></div>';
+
+    html += '<div class="grid g2 mt">' +
+      '<div class="card"><div class="card-h"><h3>توجيهات الموظف</h3></div>' +
+      '<div class="note small">' + NX.nl2br(e.instructions || '') + '</div>' +
+      ((e.recurring) ? '<div class="mt-s small"><strong>مسؤولية بحث دورية:</strong> ' + NX.esc(e.recurring) + '</div>' : '') +
+      '</div>' +
+      '<div class="card"><div class="card-h"><h3>ملاحظات التطوير</h3><div class="spacer"></div>' +
+      '<button class="btn sm" data-act="addNote" data-id="' + NX.attr(e.id) + '">+ ملاحظة</button></div>' +
+      ((e.notes && e.notes.length) ? '<div class="tl">' + e.notes.slice(0, 8).map(function (n) {
+        return '<div class="tl-item"><div class="tl-t">' + NX.esc(n.text) + '</div><div class="tl-m">' + NX.esc(n.by) + ' · ' + NX.fmtDate(n.ts) + '</div></div>';
+      }).join('') + '</div>' : NX.empty('لا توجد ملاحظات تطوير بعد')) + '</div>' +
+      '</div>';
+
+    html += '<div class="card mt"><div class="card-h"><h3>المهام</h3><div class="spacer"></div>' +
+      '<span class="xs muted">' + open.length + ' مفتوحة · ' + done.length + ' مكتملة</span></div>' +
+      (tasks.length ? '<table class="tbl"><thead><tr><th>المعرف</th><th>العنوان</th><th>الحالة</th><th>الأولوية</th><th>الموعد</th><th>التقدّم</th></tr></thead><tbody>' +
+        tasks.slice().sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); }).map(function (t) {
+          return '<tr class="clickable" data-act="openTask" data-id="' + NX.attr(t.id) + '">' +
+            '<td class="mono">' + NX.esc(t.id) + '</td><td>' + NX.esc(t.title) + '</td>' +
+            '<td>' + NX.statusBadge(t.status) + '</td><td>' + NX.priorityBadge(t.priority) + '</td>' +
+            '<td class="small">' + NX.fmtDate(t.deadline) + (NX.isOverdue(t) ? ' <span class="badge-i b-critical">متأخرة</span>' : '') + '</td>' +
+            '<td style="min-width:90px">' + NX.progressBar(t.progress) + '</td></tr>';
+        }).join('') + '</tbody></table>' : NX.empty('لا مهام مسجّلة لهذا الموظف بعد')) + '</div>';
+
+    html += '<div class="grid g2 mt">' +
+      '<div class="card"><div class="card-h"><h3>سجل الخبرة XP</h3></div>' +
+      (tx.length ? '<table class="tbl"><thead><tr><th>التاريخ</th><th>السبب</th><th>الدليل</th><th>النقاط</th></tr></thead><tbody>' +
+        tx.map(function (t) {
+          return '<tr><td class="small">' + NX.fmtDate(t.ts) + '</td><td class="small">' + NX.esc(t.reason) + '</td>' +
+            '<td class="small mono">' + NX.esc(t.evidenceRef || '—') + '</td><td class="num"><strong>+' + t.amount + '</strong></td></tr>';
+        }).join('') + '</tbody></table>' : NX.empty('لا خبرة بعد')) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>التقييمات وخطط التطوير</h3></div>' +
+      (evals.length ? evals.map(function (v) {
+        return '<div class="stat-line"><span>' + NX.esc(NX.monthLabel(v.month)) + '</span><strong>' + v.total + ' / 100</strong></div>';
+      }).join('') : '<div class="small muted">لا تقييمات شهرية بعد.</div>') +
+      (plans.length ? '<div class="divider"></div>' + plans.map(function (pl) {
+        return '<div class="small"><strong>' + NX.esc(pl.title) + '</strong> · <span class="muted">' + NX.esc(pl.status) + '</span></div>';
+      }).join('') : '') +
+      (promos.length ? '<div class="divider"></div>' + promos.map(function (pr) {
+        return '<div class="small">ترقية موصى بها: L' + pr.fromLevel + ' → L' + pr.toLevel + ' · ' +
+          '<span class="badge-i ' + (pr.status === 'approved' ? 'b-completed' : pr.status === 'rejected' ? 'b-critical' : 'b-under_review') + '">' +
+          (pr.status === 'approved' ? 'معتمدة' : pr.status === 'rejected' ? 'مرفوضة' : 'بانتظار المالك') + '</span></div>';
+      }).join('') : '') +
+      '<div class="divider"></div><div class="small muted">مساهمات في ذكاء الشركة: ' + kb.length + '</div>' +
+      '</div></div>';
+
+    return html;
+  }
+});
+
+/* ============================ المهام ============================ */
+NX.register('tasks', {
+  title: 'المهام',
+  render: function () {
+    const f = NX.ui.tab.tasks || (NX.ui.tab.tasks = { status: 'all', assignee: 'all', q: '' });
+    let list = NX.state.tasks.slice();
+    if (f.status !== 'all') {
+      if (f.status === 'overdue') list = list.filter(NX.isOverdue);
+      else list = list.filter(function (t) { return t.status === f.status; });
+    }
+    if (f.assignee !== 'all') list = list.filter(function (t) { return t.assigneeId === f.assignee; });
+    if (f.q) {
+      const q = f.q.toLowerCase();
+      list = list.filter(function (t) { return (t.id + ' ' + t.title + ' ' + (t.description || '')).toLowerCase().indexOf(q) >= 0; });
+    }
+    list.sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); });
+
+    let html = '<div class="page-head"><div><h1>إدارة المهام</h1>' +
+      '<div class="sub">كل مهمة لها معرف فريد وحالة وتقدّم ومخرجات وأدلة وسجل مراجعات</div></div>' +
+      '<div class="spacer"></div><button class="btn primary" data-act="newTask">+ مهمة جديدة</button></div>';
+
+    html += '<div class="card mb"><div class="inline-form">' +
+      '<div class="field"><label>الحالة</label><select data-filter="status">' +
+      '<option value="all">الكل</option><option value="overdue"' + (f.status === 'overdue' ? ' selected' : '') + '>متأخرة</option>' +
+      NX.TASK_STATUSES.map(function (s) {
+        return '<option value="' + s.key + '"' + (f.status === s.key ? ' selected' : '') + '>' + NX.esc(s.label) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="field"><label>الموظف</label><select data-filter="assignee"><option value="all">الكل</option>' +
+      NX.state.employees.map(function (e) {
+        return '<option value="' + NX.attr(e.id) + '"' + (f.assignee === e.id ? ' selected' : '') + '>' + NX.esc(e.name) + '</option>';
+      }).join('') + '</select></div>' +
+      '<div class="field" style="flex:2"><label>بحث</label><input data-filter="q" value="' + NX.attr(f.q) + '" placeholder="عنوان أو معرف"></div>' +
+      '<button class="btn" data-act="clearTaskFilters">مسح الفلاتر</button>' +
+      '</div></div>';
+
+    html += '<div class="card pad0">';
+    if (!list.length) {
+      html += NX.empty(NX.state.tasks.length ? 'لا مهام تطابق الفلتر' : 'لا توجد مهام مسجّلة. أنشئ مهمة وحدّد الموظف والموعد النهائي.', '▤');
+    } else {
+      html += '<table class="tbl"><thead><tr><th>المعرف</th><th>العنوان</th><th>الموظف</th><th>الحالة</th><th>الأولوية</th>' +
+        '<th>الموعد النهائي</th><th>التقدّم</th><th>المشروع</th></tr></thead><tbody>';
+      list.forEach(function (t) {
+        const emp = NX.personById(t.assigneeId);
+        const prj = NX.projectById(t.projectId);
+        html += '<tr class="clickable" data-act="openTask" data-id="' + NX.attr(t.id) + '">' +
+          '<td class="mono">' + NX.esc(t.id) + '</td>' +
+          '<td><strong>' + NX.esc(t.title) + '</strong></td>' +
+          '<td class="small">' + NX.esc(emp ? emp.name : '—') + '</td>' +
+          '<td>' + NX.statusBadge(t.status) + '</td>' +
+          '<td>' + NX.priorityBadge(t.priority) + '</td>' +
+          '<td class="small">' + NX.fmtDate(t.deadline) + (NX.isOverdue(t) ? ' <span class="badge-i b-critical">متأخرة</span>' : '') + '</td>' +
+          '<td style="min-width:90px">' + NX.progressBar(t.progress) + '</td>' +
+          '<td class="small">' + NX.esc(prj ? prj.title : '—') + '</td></tr>';
+      });
+      html += '</tbody></table>';
+    }
+    html += '</div>';
+    return html;
+  }
+});
+
+/* ---------- أدوات مساعدة للمهام ---------- */
+NX.newTaskObject = function (data) {
+  const id = NX.nextId('TSK', NX.state.tasks, 4);
+  return {
+    id: id,
+    title: data.title,
+    description: data.description || '',
+    assigneeId: data.assigneeId || '',
+    createdBy: NX.actorId(),
+    createdByName: NX.actorName(),
+    priority: data.priority || 'normal',
+    createdAt: NX.now(),
+    startDate: data.startDate || NX.today(),
+    deadline: data.deadline || '',
+    status: data.assigneeId ? 'assigned' : 'pending',
+    progress: 0,
+    resources: data.resources || '',
+    expectedDeliverables: data.expectedDeliverables || '',
+    projectId: data.projectId || '',
+    deliverables: [],
+    comments: [],
+    evidence: [],
+    reviews: [],
+    history: [{ ts: NX.now(), by: NX.actorName(), action: 'إنشاء المهمة', note: '' }]
+  };
+};
+
+NX.createTask = function (data) {
+  const t = NX.newTaskObject(data);
+  NX.state.tasks.push(t);
+  NX.log('أنشأ مهمة', 'task', t.id, t.title + ' → ' + (NX.personById(t.assigneeId) ? NX.personById(t.assigneeId).name : 'بدون إسناد'));
+  if (t.assigneeId) {
+    NX.notify('task', 'مهمة جديدة مُسندة', t.title + ' إلى ' + (NX.personById(t.assigneeId) || {}).name, { screen: 'tasks', id: t.id });
+  }
+  if (t.projectId) NX.recalcProject(t.projectId);
+  NX.save();
+  return t;
+};

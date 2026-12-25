@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS OFFICE — نظام إدارة الشركة</title>
+<meta name="description" content="NEXUS OFFICE — منصة إدارة شركة إبداعية: المدير الإداري، الموظفون، المهام، المشاريع، الخبرة والترقيات، الموارد البشرية، تقييم الأفكار، وذكاء الشركة.">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f1e3d'/><path d='M18 46V18l28 28V18' stroke='%236aa8f7' stroke-width='6' fill='none' stroke-linejoin='round'/></svg>">
+</head>
+<body>
+
+<!-- ============ بوابة الدخول ============ -->
+<div id="authGate" class="auth-gate">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="logo-mark">N</div>
+      <div>
+        <div class="brand-name">NEXUS OFFICE</div>
+        <div class="brand-sub">Think. Create. Execute. Evolve.</div>
+      </div>
+    </div>
+    <div id="authBody"></div>
+    <div class="auth-foot">كل البيانات محفوظة على هذا الجهاز فقط. لا يوجد سيرفر ولا مفاتيح API.</div>
+  </div>
+</div>
+
+<!-- ============ التطبيق ============ -->
+<div id="app" class="app" hidden>
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand">
+      <div class="logo-mark sm">N</div>
+      <div>
+        <div class="brand-name sm">NEXUS OFFICE</div>
+        <div class="brand-sub xs">شركة إنتاج إبداعي</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div class="storage-line" id="storageLine">—</div>
+      <button class="side-link" id="btnExportQuick" type="button">تصدير نسخة JSON</button>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="btnMenu" type="button" aria-label="القائمة">☰</button>
+      <div class="crumb" id="crumb">لوحة التحكم</div>
+      <div class="top-search">
+        <input id="globalSearch" type="search" placeholder="بحث سريع: مهمة، موظف، فكرة، معرفة…" autocomplete="off">
+        <div id="searchResults" class="search-results" hidden></div>
+      </div>
+      <div class="role-switch" title="من يقوم بالإجراء الآن">
+        <button class="role-btn active" data-role="owner" type="button">المالك</button>
+        <button class="role-btn" data-role="director" type="button">المدير</button>
+      </div>
+      <button class="icon-btn bell" id="btnBell" type="button" aria-label="التنبيهات">🔔<span class="badge" id="bellCount" hidden>0</span></button>
+      <button class="icon-btn" id="btnLock" type="button" aria-label="قفل">🔒</button>
+    </header>
+
+    <main id="view" class="view" tabindex="-1"></main>
+  </div>
+</div>
+
+<div id="drawer" class="drawer" hidden>
+  <div class="drawer-head">
+    <strong>التنبيهات</strong>
+    <button class="icon-btn" id="btnCloseDrawer" type="button">✕</button>
+  </div>
+  <div id="drawerBody" class="drawer-body"></div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root"></div>
+
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="screens-a.js"></script>
+<script src="screens-b.js"></script>
+<script src="screens-c.js"></script>
+<script src="screens-d.js"></script>
+<script src="screens-e.js"></script>
+<script src="screens-f.js"></script>
+<script src="actions-a.js"></script>
+<script src="actions-b.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
