@@ -15,7 +15,8 @@ const COL = {
 let THREE_OK = true;
 const S = { scene: null, camera: null, renderer: null, raf: 0, opts: null, el: null,
   pickables: [], hovered: null, running: false, clock: null, cam: null, target: null,
-  yaw: 0.6, pitch: 0.75, dist: 26, anim: null, sprites: [], isMobile: false };
+  yaw: 0.6, pitch: 0.75, dist: 26, anim: null, sprites: [], isMobile: false,
+  root: null, fitDist: 34, fitAspect: 0, roomLabels: [], tags: [] };
 
 /* ---------------- أدوات بناء ---------------- */
 function mat(color, opts) {
@@ -207,22 +208,24 @@ function buildShell(root) {
 
 /* اسم الغرفة فوق مدخلها */
 function roomLabels(root, opts) {
+  // أسماء قصيرة داخل المشهد (الاسم الكامل في شرائح الغرف)
   const labels = {
     director: ['مكتب المدير', -16, -10.5],
     hr: ['الموارد البشرية', -5.5, -10.5],
-    meeting: ['قاعة الاجتماعات', 4.5, -10.5],
+    meeting: ['الاجتماعات', 4.5, -10.5],
     archive: ['الأرشيف', 16, -10.5],
-    creative: ['الاستوديو الإبداعي', -16.5, 8],
-    research: ['غرفة البحث', -5.5, 8],
-    media: ['غرفة الإنتاج الإعلامي', 5.5, 8],
+    creative: ['الاستوديو', -16.5, 8],
+    research: ['البحث', -5.5, 8],
+    media: ['الإنتاج', 5.5, 8],
     lobby: ['البهو', 16.5, 8]
   };
   Object.keys(labels).forEach(function (k) {
     const l = labels[k];
-    const sp = sprite([{ text: l[0], size: 52, bold: true, y: 140, color: '#eaf2ff' }],
-      2.6, 0.9, { bg: '#12294b', w: 512, h: 176, radius: 0, border: '#3f6fae' });
+    const sp = sprite([{ text: l[0], size: 78, bold: true, y: 108, color: '#eaf2ff' }],
+      3.4, 0.95, { bg: '#12294b', w: 512, h: 148, radius: 0, border: '#3f6fae' });
     sp.position.set(l[1], 4.3, l[2]);
     root.add(sp);
+    S.roomLabels.push({ sp: sp, w: 3.4, h: 0.95 });
   });
 }
 
@@ -261,6 +264,7 @@ function buildWorkstation(root, emp, x, z, rotY, opts) {
   ], 1.85, 0.92, { bg: '#0f1e3d', w: 448, h: 256, radius: 0, border: '#2f6fed' });
   tag.position.set(0.15, 2.32, 1.05);
   g.add(tag);
+  S.tags.push({ sp: tag, room: opts.roomKey || null });
 
   // كرسي إضافي / درج
   g.add(box(1.6, 0.5, 0.3, 0x1d3157, 0, 0.25, 0.62));
@@ -484,7 +488,8 @@ function buildAll(root, opts) {
         busy: busy(emp.id),
         openCount: openTasks(emp.id).length,
         level: lv,
-        xp: opts.xpOf(emp.id)
+        xp: opts.xpOf(emp.id),
+        roomKey: rk
       });
     });
     if (rk !== 'lobby') {
@@ -497,6 +502,122 @@ function buildAll(root, opts) {
 const CAM = { target: new THREE.Vector3(0, 1.2, 1), yaw: 0.0, pitch: 0.62, dist: 34 };
 const CAM_DEFAULT = { target: [0, 1.2, 1], yaw: 0.0, pitch: 0.62, dist: 34 };
 let tween = null;
+
+function camDir(yaw, pitch) {
+  return new THREE.Vector3(Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw));
+}
+
+function placeTmp(cam, target, yaw, pitch, dist) {
+  cam.position.copy(target).addScaledVector(camDir(yaw, pitch), dist);
+  cam.lookAt(target);
+  cam.updateMatrixWorld();
+  cam.updateProjectionMatrix();
+}
+
+function ndcBounds(cam, corners) {
+  let xmin = 9, xmax = -9, ymin = 9, ymax = -9;
+  corners.forEach(function (c) {
+    const p = c.clone().project(cam);
+    if (!isFinite(p.x) || !isFinite(p.y)) return;
+    xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x);
+    ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y);
+  });
+  return { xmin: xmin, xmax: xmax, ymin: ymin, ymax: ymax };
+}
+
+/* حلّ الإطار لاتجاه وزاوية معيّنة: مسافة تجعل الغرفة كلها داخل المسرح ثم توسيط */
+function solveFraming(cam, corners, yaw, pitch, aspect, box) {
+  const vTan = Math.tan((cam.fov * Math.PI / 180) / 2), hTan = vTan * aspect;
+  const target = box.getCenter(new THREE.Vector3());
+  const diag = box.getSize(new THREE.Vector3()).length();
+  const right = new THREE.Vector3(), up = new THREE.Vector3();
+  let dist = Math.max(diag, 10), b = null;
+  for (let pass = 0; pass < 3; pass++) {
+    for (let it = 0; it < 22; it++) {
+      placeTmp(cam, target, yaw, pitch, dist);
+      b = ndcBounds(cam, corners);
+      const m = Math.max(Math.abs(b.xmin), Math.abs(b.xmax), Math.abs(b.ymin), Math.abs(b.ymax));
+      if (!isFinite(m) || m <= 0) break;
+      dist *= m * 1.02;
+      if (Math.abs(m - 0.95) < 0.015) break;
+    }
+    const mx = (b.xmin + b.xmax) / 2, my = (b.ymin + b.ymax) / 2;
+    if (Math.abs(mx) < 0.008 && Math.abs(my) < 0.008) break;
+    right.setFromMatrixColumn(cam.matrixWorld, 0);
+    up.setFromMatrixColumn(cam.matrixWorld, 1);
+    target.addScaledVector(right, mx * dist * hTan).addScaledVector(up, my * dist * vTan);
+  }
+  placeTmp(cam, target, yaw, pitch, dist);
+  b = ndcBounds(cam, corners);
+  return { dist: dist, target: target, w: b.xmax - b.xmin, h: b.ymax - b.ymin };
+}
+
+/* اختيار اتجاه وزاوية يملآن المسرح بأكبر قدر ممكن من الغرفة، بلا قطع */
+function fitView(aspect, forceYaw, forcePitch) {
+  if (!S.root || !S.camera) return;
+  aspect = aspect || S.camera.aspect || 1.6;
+  const box = new THREE.Box3().setFromObject(S.root);
+  const corners = [];
+  for (let i = 0; i < 8; i++) {
+    corners.push(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z));
+  }
+  const cam = new THREE.PerspectiveCamera(S.camera.fov, aspect, 0.5, 500);
+  let best = null;
+  (forceYaw === undefined || forceYaw === null ? [0, Math.PI / 2] : [forceYaw]).forEach(function (yaw) {
+    const p0 = (forcePitch === undefined || forcePitch === null) ? 0.44 : forcePitch;
+    const p1 = (forcePitch === undefined || forcePitch === null) ? 0.82 : forcePitch;
+    for (let p = p0; p <= p1 + 0.001; p += 0.04) {
+      const r = solveFraming(cam, corners, yaw, p, aspect, box);
+      const fill = Math.min(r.w, r.h);
+      if (!best || fill > best.fill) best = { fill: fill, yaw: yaw, pitch: p, r: r };
+    }
+  });
+  if (!best) return;
+  CAM.yaw = best.yaw; CAM.pitch = best.pitch;
+  CAM.dist = best.r.dist;
+  CAM.target.copy(best.r.target);
+  S.fitDist = CAM.dist;
+  S.fitAspect = aspect;
+  applyCamera();
+}
+
+/* المستويات: أسماء الغرف في النظرة العامة، أسماء الموظفين عند التقريب فقط.
+   كل لوحة تُقاس على الشاشة وتُخفى إن تعارضت مع لوحة أقرب — لا نصوص متراكبة. */
+function declutter(list, cam, hh, hw, margin) {
+  const items = [];
+  list.forEach(function (o) {
+    const p = o.sp.position.clone().project(cam);
+    if (p.z > 1 || p.z < -1) return;
+    if (Math.abs(p.x) > 1.15 || Math.abs(p.y) > 1.15) return;
+    const d = Math.max(1, cam.position.distanceTo(o.sp.position));
+    const hx = (o.w / 2) / (d * hw), hy = (o.h / 2) / (d * hh);
+    items.push({ o: o, x: p.x, y: p.y, hx: hx, hy: hy, d: d });
+  });
+  items.sort(function (a, b) { return a.d - b.d; });
+  const kept = [];
+  items.forEach(function (it) {
+    const hit = kept.some(function (k2) {
+      return Math.abs(k2.x - it.x) < (k2.hx + it.hx + margin) && Math.abs(k2.y - it.y) < (k2.hy + it.hy + margin);
+    });
+    if (!hit) kept.push(it);
+  });
+  const keep = new Set(kept.map(function (k2) { return k2.o; }));
+  list.forEach(function (o) { o.sp.visible = keep.has(o); });
+}
+
+function updateLabels() {
+  if (!S.camera) return;
+  const near = S.fitDist ? CAM.dist < S.fitDist * 0.72 : CAM.dist < 24;
+  const k = Math.min(2.4, Math.max(1, CAM.dist / 24));
+  const hh = Math.tan(S.camera.fov * Math.PI / 360), hw = hh * S.camera.aspect;
+  S.roomLabels.forEach(function (o) {
+    o.sp.scale.set(o.w * k, o.h * k, 1);
+    o.sp.visible = !near;
+  });
+  S.tags.forEach(function (o) { o.sp.visible = near; });
+  if (near) declutter(S.tags, S.camera, hh, hw, 0.02);
+  else declutter(S.roomLabels, S.camera, hh, hw, 0.02);
+}
 
 function applyCamera() {
   const t = CAM.target;
@@ -522,6 +643,8 @@ function goRoom(key, instant) {
   const r = rooms.filter(function (x) { return x.key === key; })[0];
   if (!r) return;
   const p = presetFrom(r.pos, r.look);
+  const aspect = (S.camera && S.camera.aspect) || 1.6;
+  if (aspect < 1.2) p.dist = p.dist * Math.max(1, Math.min(2.1, 1.5 / aspect));
   if (instant) {
     CAM.target.copy(p.target); CAM.yaw = p.yaw; CAM.pitch = p.pitch; CAM.dist = p.dist;
     applyCamera(); tween = null;
@@ -674,7 +797,7 @@ function mount(el, opts) {
   S.isMobile = window.matchMedia('(max-width: 860px)').matches;
   const w = Math.max(320, canvasHost.clientWidth), h = Math.max(280, canvasHost.clientHeight);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: !S.isMobile, powerPreference: 'high-performance' });
+  const renderer = new THREE.WebGLRenderer({ antialias: !S.isMobile, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, S.isMobile ? 1.3 : 1.8));
   renderer.setSize(w, h, false);
   renderer.domElement.style.width = '100%';
@@ -683,8 +806,8 @@ function mount(el, opts) {
   canvasHost.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0b1730);
-  scene.fog = new THREE.Fog(0x0b1730, 46, 96);
+  scene.background = null; // خلفية المسرح المتدرجة تظهر من خلال المشهد
+  scene.fog = new THREE.Fog(0x0b1730, 60, 130);
 
   const camera = new THREE.PerspectiveCamera(48, w / h, 0.5, 220);
   S.scene = scene; S.camera = camera; S.renderer = renderer;
@@ -692,23 +815,26 @@ function mount(el, opts) {
   setupLights(scene);
   const root = new THREE.Group();
   scene.add(root);
+  S.root = root;
+  S.roomLabels = []; S.tags = [];
   buildAll(root, opts);
 
   root.traverse(function (o) {
     if (o.isMesh && o.userData.pickable) S.pickables.push(o);
   });
 
-  CAM.target.set(CAM_DEFAULT.target[0], CAM_DEFAULT.target[1], CAM_DEFAULT.target[2]);
-  CAM.yaw = CAM_DEFAULT.yaw; CAM.pitch = CAM_DEFAULT.pitch; CAM.dist = CAM_DEFAULT.dist;
-  applyCamera();
+  fitView(w / h);
 
   const unbind = bindControls(renderer.domElement, opts);
 
   const onResize = function () {
     const w2 = Math.max(320, canvasHost.clientWidth), h2 = Math.max(280, canvasHost.clientHeight);
     renderer.setSize(w2, h2, false);
-    camera.aspect = w2 / h2;
+    const a2 = w2 / h2;
+    camera.aspect = a2;
     camera.updateProjectionMatrix();
+    // أعد ضبط الإطار فقط عند تغير واضح في الأبعاد (تدوير الجهاز)، لا مع كل ظهور لشريط العنوان
+    if (!S.fitAspect || Math.abs(a2 - S.fitAspect) > 0.12) fitView(a2);
   };
   window.addEventListener('resize', onResize);
   let ro = null;
@@ -719,6 +845,7 @@ function mount(el, opts) {
     if (!S.running) return;
     S.raf = requestAnimationFrame(frame);
     stepTween(now || performance.now());
+    updateLabels();
     renderer.render(scene, camera);
   };
   S.raf = requestAnimationFrame(frame);
@@ -756,10 +883,12 @@ window.NXHQ3D = {
   mount: mount,
   goRoom: function (key) { goRoom(key); },
   reset: function () {
-    goRoom('__reset', true);
-    CAM.target.set(CAM_DEFAULT.target[0], CAM_DEFAULT.target[1], CAM_DEFAULT.target[2]);
-    CAM.yaw = CAM_DEFAULT.yaw; CAM.pitch = CAM_DEFAULT.pitch; CAM.dist = CAM_DEFAULT.dist;
-    applyCamera();
+    if (S.camera) fitView(S.camera.aspect);
   },
-  version: '1.1.0'
+  fit: function (yaw, pitch) { fitView(S.camera ? S.camera.aspect : 1.6, yaw, pitch); },
+  debug: function () {
+    return { dist: CAM.dist, fit: S.fitDist, yaw: CAM.yaw, pitch: CAM.pitch,
+      target: CAM.target.toArray(), aspect: S.camera ? S.camera.aspect : 0 };
+  },
+  version: '1.3.0'
 };

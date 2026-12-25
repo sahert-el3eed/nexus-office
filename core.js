@@ -301,8 +301,43 @@ NX.levelChip = function (xp) {
   const l = NX.levelInfo(xp);
   return '<span class="level-chip">L' + l.level + ' · ' + NX.esc(l.name) + '</span>';
 };
+/* ---------------- أيقونات SVG (لا تعتمد على خطوط الإيموجي) ---------------- */
+NX.ICONS = {
+  grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>',
+  star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.8-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/>',
+  building: '<path d="M4 21V5.5A1.5 1.5 0 015.5 4h7A1.5 1.5 0 0114 5.5V21"/><path d="M14 10h4.5A1.5 1.5 0 0120 11.5V21"/><path d="M2.5 21h19"/><path d="M7 8h4M7 12h4M7 16h4"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.2 2.7-5.2 6-5.2s6 2 6 5.2"/><path d="M16.5 5.2a3.2 3.2 0 010 5.9"/><path d="M18 14.4c1.9.6 3 2.2 3 4.3"/>',
+  list: '<path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
+  layers: '<path d="M12 3.2l8.5 4.6-8.5 4.6L3.5 7.8z"/><path d="M3.5 12.2l8.5 4.6 8.5-4.6"/><path d="M3.5 16.4l8.5 4.6 8.5-4.6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.2"/><path d="M3.6 6.4L12 13l8.4-6.6"/>',
+  trend: '<path d="M3.5 16.5l5.5-5.5 3.5 3.5 7-7"/><path d="M15.5 7.5h4v4"/>',
+  person: '<circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.6 3.1-5.8 7-5.8s7 2.2 7 5.8"/>',
+  bulb: '<path d="M9.2 17.5h5.6"/><path d="M10 20.5h4"/><path d="M12 3.5a5.8 5.8 0 013.4 10.5c-.5.4-.7.9-.7 1.5H9.3c0-.6-.2-1.1-.7-1.5A5.8 5.8 0 0112 3.5z"/>',
+  spark: '<path d="M12 3.5l2 5.4 5.4 2-5.4 2-2 5.4-2-5.4-5.4-2 5.4-2z"/><path d="M18.5 16.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  report: '<path d="M6 3.5h8l4.5 4.5v12a1.5 1.5 0 01-1.5 1.5H6a1.5 1.5 0 01-1.5-1.5V5A1.5 1.5 0 016 3.5z"/><path d="M13.5 3.6V8.5H18"/><path d="M8 12.5h8M8 16.5h5"/>',
+  check: '<path d="M4.5 12.8l5 5L19.5 7"/>',
+  alert: '<path d="M12 3.8l8.7 15.4H3.3z"/><path d="M12 9.6v4.2M12 16.6h.01"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="2.2"/><path d="M3 10h18"/><path d="M16.5 14.6h1.5"/>',
+  gear: '<circle cx="12" cy="12" r="3.2"/><path d="M12 3.2v2.4M12 18.4v2.4M4.8 7.9l2 1.2M17.2 14.9l2 1.2M4.8 16.1l2-1.2M17.2 9.1l2-1.2"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.5 15.5l4.2 4.2"/>',
+  bell: '<path d="M18 9.5a6 6 0 10-12 0c0 4.2-1.6 5.6-1.6 5.6h15.2S18 13.7 18 9.5z"/><path d="M10 18.6a2.2 2.2 0 004 0"/>',
+  lock: '<rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  dot: '<circle cx="12" cy="12" r="3.5"/>',
+  box: '<path d="M12 3.5l8 4.3v8.4l-8 4.3-8-4.3V7.8z"/><path d="M4.3 8l7.7 4.2 7.7-4.2M12 12.2v8.3"/>'
+};
+/* رموز قديمة كانت تُمرر كنص — تُحوَّل إلى أيقونة SVG */
+NX.GLYPH_ICON = { '◌': 'dot', '▦': 'grid', '◈': 'layers', '▣': 'report', '≡': 'list', '★': 'star', '◱': 'building', '☰': 'menu', '▤': 'list', '✉': 'mail', '↑': 'trend', '♟': 'users', '◍': 'bulb', '◇': 'spark', '✓': 'check', '!': 'alert', '¤': 'wallet', '⚙': 'gear' };
+NX.icon = function (name, cls) {
+  const p = NX.ICONS[name] || NX.ICONS[NX.GLYPH_ICON[name]] || NX.ICONS.dot;
+  return '<svg class="ico-svg ' + (cls || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + p + '</svg>';
+};
+
 NX.empty = function (msg, icon) {
-  return '<div class="empty"><span class="big">' + (icon || '◌') + '</span>' + NX.esc(msg) + '</div>';
+  return '<div class="empty"><span class="big">' + NX.icon(icon || 'dot') + '</span>' + NX.esc(msg) + '</div>';
 };
 NX.progressBar = function (pct, cls) {
   const p = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -349,7 +384,7 @@ NX.modal = function (opts) {
   wrap.innerHTML =
     '<div class="modal ' + (opts.wide ? 'wide' : '') + '" role="dialog" aria-modal="true">' +
       '<div class="modal-head"><h3>' + NX.esc(opts.title || '') + '</h3>' +
-      '<button class="icon-btn" data-close="1" type="button" aria-label="إغلاق">✕</button></div>' +
+      '<button class="icon-btn" data-close="1" type="button" aria-label="إغلاق">' + NX.icon('close') + '</button></div>' +
       '<div class="modal-body">' + (opts.body || '') + '</div>' +
       (opts.footer === false ? '' : '<div class="modal-foot">' + (opts.footer || '<button class="btn" data-close="1" type="button">إغلاق</button>') + '</div>') +
     '</div>';

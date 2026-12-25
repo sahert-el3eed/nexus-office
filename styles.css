@@ -80,6 +80,11 @@ p{margin:0 0 8px}
 .role-btn.active{background:var(--navy);color:#fff;font-weight:600}
 .icon-btn{position:relative;border:1px solid var(--line);background:#fff;border-radius:10px;width:36px;height:36px;cursor:pointer;color:var(--grey)}
 .icon-btn:hover{background:var(--bg)}
+.ico-svg{width:18px;height:18px;display:block;flex:0 0 auto}
+.icon-btn .ico-svg{width:20px;height:20px;margin:0 auto}
+.nav-item .ico .ico-svg{width:17px;height:17px;margin:0 auto}
+.empty .big .ico-svg{width:26px;height:26px;margin:0 auto;opacity:.55}
+.hq-fb-item .ico-svg{width:16px;height:16px}
 .bell .badge{position:absolute;top:-5px;inset-inline-start:-5px;background:#ff5b4a;color:#fff;font-size:10px;border-radius:20px;padding:0 5px;min-width:16px}
 .menu-btn{display:none}
 .view{padding:22px;max-width:1400px;width:100%;margin:0 auto;outline:none}
@@ -373,12 +378,17 @@ p{margin:0 0 8px}
 
 /* المقر على الهاتف — يجب أن تبقى بعد كتلة المقر أعلاه */
 @media (max-width:860px){
-  .hq-hud{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;pointer-events:auto;padding-bottom:4px;
-    scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  /* شرائح الغرف: سطر واحد قابل للتمرير، مع حشو داخلي حتى لا تُقص الشريحة الأولى أو الأخيرة */
+  .hq-hud{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;pointer-events:auto;
+    padding:2px 12px 6px;scroll-padding-inline:12px;
+    scroll-snap-type:x proximity;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+    -webkit-mask-image:linear-gradient(to left,rgba(0,0,0,0) 0,rgba(0,0,0,1) 14px,rgba(0,0,0,1) calc(100% - 14px),rgba(0,0,0,0) 100%);
+    mask-image:linear-gradient(to left,rgba(0,0,0,0) 0,rgba(0,0,0,1) 14px,rgba(0,0,0,1) calc(100% - 14px),rgba(0,0,0,0) 100%)}
   .hq-hud::-webkit-scrollbar{display:none}
-  .hq-chip{flex:0 0 auto}
+  .hq-chip{flex:0 0 auto;scroll-snap-align:center}
   .hq-actions{display:none}
-  .hq-stage{height:min(64vh,520px);min-height:340px}
+  .hq-stage{height:min(52vh,400px);min-height:300px}
+  .hq-canvas{inset:40px 0 0}
   .hq-legend{display:none}
 }
 

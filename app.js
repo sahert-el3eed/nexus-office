@@ -4,33 +4,33 @@
 
 NX.NAV = [
   { group: 'القيادة', items: [
-    ['dashboard', 'لوحة التحكم', '▦'],
-    ['director', 'مكتب المدير', '★'],
-    ['hq', 'المقر الافتراضي', '◱']
+    ['dashboard', 'لوحة التحكم', 'grid'],
+    ['director', 'مكتب المدير', 'star'],
+    ['hq', 'المقر الافتراضي', 'building']
   ]},
   { group: 'العمل', items: [
-    ['employees', 'الموظفون', '☰'],
-    ['tasks', 'المهام', '▤'],
-    ['projects', 'المشاريع', '◈'],
-    ['chat', 'الدردشة الداخلية', '✉'],
+    ['employees', 'الموظفون', 'users'],
+    ['tasks', 'المهام', 'list'],
+    ['projects', 'المشاريع', 'layers'],
+    ['chat', 'الدردشة الداخلية', 'mail'],
     ['meetings_none', '', '']
   ]},
   { group: 'الأداء والتطوير', items: [
-    ['xp', 'الخبرة والترقيات', '↑'],
-    ['hr', 'الموارد البشرية', '♟'],
-    ['ideas', 'تقييم الأفكار', '◍'],
-    ['knowledge', 'ذكاء الشركة', '◇']
+    ['xp', 'الخبرة والترقيات', 'trend'],
+    ['hr', 'الموارد البشرية', 'person'],
+    ['ideas', 'تقييم الأفكار', 'bulb'],
+    ['knowledge', 'ذكاء الشركة', 'spark']
   ]},
   { group: 'المتابعة', items: [
-    ['reports', 'التقارير', '▣'],
-    ['approvals', 'الموافقات', '✓'],
-    ['problems', 'المشكلات والمخاطر', '!'],
-    ['activity', 'سجل النشاط', '≡']
+    ['reports', 'التقارير', 'report'],
+    ['approvals', 'الموافقات', 'check'],
+    ['problems', 'المشكلات والمخاطر', 'alert'],
+    ['activity', 'سجل النشاط', 'clock']
   ]},
   { group: 'النظام', items: [
-    ['email', 'مركز البريد', '✉', true],
-    ['finance', 'الإدارة المالية', '¤', true],
-    ['settings', 'الإعدادات', '⚙']
+    ['email', 'مركز البريد', 'mail', true],
+    ['finance', 'الإدارة المالية', 'wallet', true],
+    ['settings', 'الإعدادات', 'gear']
   ]}
 ];
 
@@ -178,7 +178,7 @@ NX.renderNav = function () {
     items.forEach(function (it) {
       const key = it[0], label = it[1], ico = it[2], dim = it[3];
       html += '<button class="nav-item ' + (dim ? 'dim' : '') + '" data-act="go" data-screen="' + key + '" type="button">' +
-        '<span class="ico">' + ico + '</span><span>' + NX.esc(label) + '</span>' +
+        '<span class="ico">' + NX.icon(ico) + '</span><span>' + NX.esc(label) + '</span>' +
         (['approvals', 'problems', 'tasks'].indexOf(key) >= 0 ? '<span class="pill" hidden></span>' : '') +
         '</button>';
     });

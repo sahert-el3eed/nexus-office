@@ -104,7 +104,11 @@ NX.mountHQ = function () {
         else NX.go('employee', { id: id });
       },
       onRoom: function (key) {
-        document.querySelectorAll('.hq-chip').forEach(function (c) { c.classList.toggle('active', c.dataset.room === key); });
+        document.querySelectorAll('.hq-chip').forEach(function (c) {
+          const on = c.dataset.room === key;
+          c.classList.toggle('active', on);
+          if (on && c.scrollIntoView) { try { c.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) { c.scrollIntoView(); } }
+        });
       }
     });
     const load = document.getElementById('hqLoading');
@@ -117,7 +121,11 @@ NX.mountHQ = function () {
 
 NX.act.hqRoom = function (d) {
   if (window.NXHQ3D && window.NXHQ3D.goRoom) window.NXHQ3D.goRoom(d.room);
-  document.querySelectorAll('.hq-chip').forEach(function (c) { c.classList.toggle('active', c.dataset.room === d.room); });
+  document.querySelectorAll('.hq-chip').forEach(function (c) {
+    const on = c.dataset.room === d.room;
+    c.classList.toggle('active', on);
+    if (on && c.scrollIntoView) { try { c.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } catch (e) { c.scrollIntoView(); } }
+  });
 };
 NX.act.hqReset = function () { if (window.NXHQ3D && window.NXHQ3D.reset) window.NXHQ3D.reset(); };
 NX.act.hqFull = function () {
