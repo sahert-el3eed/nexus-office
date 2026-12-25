@@ -241,18 +241,14 @@ function buildWorkstation(root, emp, x, z, rotY, opts) {
   const busy = opts.busy;
   const color = DEPT_COLOR[emp.department] || BLUE;
 
-  // لوحة الاسم على المكتب
+  // لوحة الاسم: شريحة صغيرة على المكتب + بطاقة عائمة فوق الموظف
   const lv = opts.level || { level: 1, name: 'مبتدئ' };
   const openCount = opts.openCount || 0;
-  const nm = plate([
-    { text: emp.name, size: 40, bold: true, y: 92, color: '#ffffff' },
-    { text: emp.position, size: 22, y: 138, color: '#a9c2e6' },
-    { text: 'L' + lv.level + ' · ' + lv.name + ' · ' + (opts.xp || 0) + ' XP', size: 22, y: 176, color: '#6aa8f7' },
-    { text: busy ? ('مشغول · ' + openCount + ' مهمة') : 'متاح', size: 24, bold: true, y: 214, color: busy ? '#f0b445' : '#4fd6a8' }
-  ], 1.55, 0.78, { bg: '#0f1e3d', w: 512, h: 256, radius: 22, border: 'rgba(106,168,247,0.55)' });
-  nm.position.set(0, 1.28, -0.42);
-  nm.rotation.x = -0.28;
-  g.add(nm);
+  const chip = sprite([
+    { text: 'L' + lv.level + ' · ' + (opts.xp || 0) + ' XP', size: 42, bold: true, y: 130, color: '#ffffff' }
+  ], 1.05, 0.35, { bg: 'rgba(15,30,61,0.94)', w: 512, h: 160, radius: 26, border: 'rgba(106,168,247,0.6)' });
+  chip.position.set(0, 1.06, 0.42);
+  g.add(chip);
 
   // الشخص
   const p = person(color, statusColor(busy));
@@ -262,10 +258,11 @@ function buildWorkstation(root, emp, x, z, rotY, opts) {
 
   // اسم عائم فوق الشخص
   const tag = sprite([
-    { text: emp.name, size: 34, bold: true, y: 120, color: '#ffffff' },
-    { text: busy ? 'مشغول' : 'متاح', size: 24, y: 176, color: busy ? '#f0b445' : '#4fd6a8' }
-  ], 1.5, 0.75, { bg: 'rgba(15,30,61,0.82)', w: 384, h: 256, radius: 20, border: 'rgba(255,255,255,0.18)' });
-  tag.position.set(0.15, 2.35, 1.05);
+    { text: emp.name, size: 34, bold: true, y: 78, color: '#ffffff' },
+    { text: emp.position, size: 20, y: 132, color: '#a9c2e6' },
+    { text: busy ? ('مشغول · ' + openCount + ' مهمة') : 'متاح', size: 22, bold: true, y: 186, color: busy ? '#f0b445' : '#4fd6a8' }
+  ], 1.9, 0.95, { bg: 'rgba(15,30,61,0.9)', w: 448, h: 256, radius: 22, border: 'rgba(106,168,247,0.45)' });
+  tag.position.set(0.15, 2.32, 1.05);
   g.add(tag);
 
   // كرسي إضافي / درج
