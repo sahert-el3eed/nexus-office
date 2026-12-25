@@ -59,6 +59,7 @@ function plateTexture(lines, opts) {
   });
   const t = new THREE.CanvasTexture(c);
   t.anisotropy = 4;
+  if ('colorSpace' in t && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
