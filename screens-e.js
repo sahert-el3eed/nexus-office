@@ -126,7 +126,7 @@ NX.openReportModal = function (id) {
     '<table class="tbl"><thead><tr><th>الموظف</th><th>مُسندة</th><th>مكتملة</th><th>حالية</th><th>معرفة</th><th>رفض</th><th>XP</th></tr></thead><tbody>' +
     (s.employees || []).map(function (x) {
       return '<tr><td class="small">' + NX.esc(x.emp.name) + '</td><td class="num">' + x.assigned + '</td><td class="num">' + x.completed +
-        '</td><td class="num">' + x.current + '</td><td class="num">' + x.kb + '</td><td class="num">' + x.rejected + '</td><td class="num">+' + x.xp + '</td></tr>';
+        '</td><td class="num">' + x.current + '</td><td class="num">' + x.kb + '</td><td class="num">' + x.rejected + '</td><td class="num">' + x.xp + '</td></tr>';
     }).join('') + '</tbody></table>' +
     '<div class="xs muted mt-s">الموظفون بلا نشاط في هذه الفترة يظهرون بأصفار — هذا سجل حقيقي لا يُجمَّل.</div>');
 
