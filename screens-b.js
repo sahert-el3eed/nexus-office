@@ -111,7 +111,7 @@ NX.renderTaskModal = function (id) {
   }
 
   NX.modal({
-    title: 'مهمة ' + t.id, body: body, wide: true,
+    title: 'مهمة ' + t.id, body: body, wide: true, replace: true,
     footer: '<button class="btn" data-close="1" type="button">إغلاق</button>'
   });
 };

@@ -341,6 +341,7 @@ NX.toast = function (msg, type) {
 /* ---------------- نوافذ ---------------- */
 NX.modal = function (opts) {
   const root = document.getElementById('modalRoot');
+  if (opts.replace) { root.querySelectorAll('.modal-back').forEach(function (m) { m.remove(); }); }
   const id = NX.uid('mdl');
   const wrap = document.createElement('div');
   wrap.className = 'modal-back';

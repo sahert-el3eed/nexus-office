@@ -100,7 +100,7 @@ NX.openProjectModal = function (id) {
     (p.status !== 'completed' ? '<button class="btn ok" data-act="completeProject" data-id="' + NX.attr(id) + '">إغلاق المشروع كمكتمل</button>' : '') +
     '<button class="btn" data-act="goProjectChat" data-id="' + NX.attr(id) + '">قناة المشروع</button></div>';
 
-  NX.modal({ title: 'مشروع ' + p.id + ' — ' + p.title, body: body, wide: true });
+  NX.modal({ title: 'مشروع ' + p.id + ' — ' + p.title, body: body, wide: true, replace: true });
 };
 
 NX.act.openProject = function (d) { NX.openProjectModal(d.id); };
