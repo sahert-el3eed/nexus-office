@@ -329,7 +329,27 @@ document.addEventListener('DOMContentLoaded', function () {
   });
   document.getElementById('btnBell').addEventListener('click', NX.openDrawer);
   document.getElementById('btnCloseDrawer').addEventListener('click', function () { document.getElementById('drawer').hidden = true; });
-  document.getElementById('btnMenu').addEventListener('click', function () { document.body.classList.toggle('nav-open'); });
+  const backdrop = document.getElementById('navBackdrop');
+  const openNav = function (on) {
+    document.body.classList.toggle('nav-open', on);
+    if (backdrop) backdrop.hidden = !on;
+  };
+  document.getElementById('btnMenu').addEventListener('click', function () {
+    openNav(!document.body.classList.contains('nav-open'));
+  });
+  if (backdrop) backdrop.addEventListener('click', function () { openNav(false); });
+  const btnSearch = document.getElementById('btnSearch');
+  if (btnSearch) {
+    btnSearch.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      const bar = document.querySelector('.topbar');
+      bar.classList.toggle('search-open');
+      if (bar.classList.contains('search-open')) {
+        const inp = document.getElementById('globalSearch');
+        if (inp) setTimeout(function () { inp.focus(); }, 30);
+      }
+    });
+  }
   document.getElementById('btnLock').addEventListener('click', function () {
     NX.save();
     document.getElementById('app').hidden = true;

@@ -296,8 +296,11 @@ p{margin:0 0 8px}
 }
 @media (max-width:860px){
   .app{grid-template-columns:1fr}
-  .sidebar{position:fixed;inset-block:0;inset-inline-end:0;width:262px;z-index:110;transform:translateX(100%);transition:transform .2s;height:100vh}
-  body.nav-open .sidebar{transform:none}
+  /* الشريط الجانبي: خارج الشاشة تمامًا في RTL */
+  .sidebar{position:fixed;top:0;bottom:0;right:0;left:auto;width:262px;height:100vh;z-index:120;
+    transform:translateX(100%);visibility:hidden;transition:transform .22s ease,visibility .22s}
+  body.nav-open .sidebar{transform:none;visibility:visible}
+  .nav-backdrop{position:fixed;inset:0;background:rgba(8,16,32,.55);z-index:110;backdrop-filter:blur(2px)}
   .menu-btn{display:block}
   .view{padding:14px}
   .g2,.g4,.f2,.f3,.eval-grid{grid-template-columns:1fr}
@@ -306,6 +309,26 @@ p{margin:0 0 8px}
   .chat-body{min-height:320px}
   .top-search{max-width:none}
   .role-switch{display:none}
+  .crumb{max-width:46%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  /* جداول: تمرير أفقي بدل القص */
+  .card,.card.pad0{overflow-x:auto;overflow-y:visible;-webkit-overflow-scrolling:touch}
+  .tbl{min-width:540px}
+  .card-h{flex-wrap:wrap}
+  /* المقر: شرائح الغرف سطر واحد قابل للتمرير */
+  .hq-hud{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;pointer-events:auto;padding-bottom:4px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .hq-hud::-webkit-scrollbar{display:none}
+  .hq-chip{flex:0 0 auto}
+  .hq-actions{display:none}
+  .hq-stage{height:min(64vh,520px);min-height:340px}
+}
+@media (max-width:480px){
+  .top-search{display:none}
+  .search-btn{display:block}
+  .topbar.search-open .top-search{display:block;position:absolute;top:calc(100% + 6px);left:8px;right:8px;
+    max-width:none;z-index:70;background:#fff;border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:var(--shadow)}
+  .crumb{max-width:38%;font-size:13px}
+  .page-head h1{font-size:19px}
 }
 @media print{.sidebar,.topbar,.drawer{display:none}.app{grid-template-columns:1fr}}
 

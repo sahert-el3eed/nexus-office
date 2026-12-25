@@ -439,6 +439,10 @@ NX.go = function (screen, params) {
   NX.ui.screen = screen;
   NX.ui.params = params || {};
   document.body.classList.remove('nav-open');
+  const _bd = document.getElementById('navBackdrop');
+  if (_bd) _bd.hidden = true;
+  const _tb = document.querySelector('.topbar');
+  if (_tb) _tb.classList.remove('search-open');
   const def = NX.SCREENS[screen];
   const view = document.getElementById('view');
   const crumb = document.getElementById('crumb');

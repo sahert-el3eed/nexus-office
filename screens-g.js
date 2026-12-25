@@ -22,6 +22,8 @@ NX.register('hq', {
       '<div class="spacer"></div>' +
       '<button class="btn" data-act="go" data-screen="dashboard">لوحة الإدارة</button>' +
       '<button class="btn primary" data-act="hqActions">أدوات المدير</button>' +
+      '<button class="btn" data-act="go" data-screen="employees">الموظفون</button>' +
+      '<button class="btn" data-act="go" data-screen="tasks">المهام</button>' +
       '<button class="btn" data-act="hqReset">إعادة ضبط الكاميرا</button>' +
       '<button class="btn" data-act="hqFull">ملء الشاشة</button></div>';
 
@@ -31,11 +33,6 @@ NX.register('hq', {
         return '<button class="hq-chip" data-act="hqRoom" data-room="' + r.key + '" type="button" title="' + NX.attr(r.desc) + '">' + NX.esc(r.name) + '</button>';
       }).join('') + '</div>' +
       '<div class="hq-tip" id="hqTip" hidden></div>' +
-      '<div class="hq-actions">' +
-        '<button class="hq-act" data-act="hqActions" type="button">أدوات المدير</button>' +
-        '<button class="hq-act" data-act="go" data-screen="employees" type="button">الموظفون</button>' +
-        '<button class="hq-act" data-act="go" data-screen="tasks" type="button">المهام</button>' +
-      '</div>' +
       '<div class="hq-legend">' +
         '<span><i class="dot on"></i> متاح</span><span><i class="dot busy"></i> مشغول</span><span><i class="dot off"></i> بلا مهام</span>' +
       '</div>' +
