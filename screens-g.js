@@ -3,14 +3,14 @@
    ============================================================ */
 
 NX.HQ_ROOMS = [
-  { key: 'lobby', name: 'البهو الرئيسي', desc: 'المدخل ومنسّق العمليات', pos: [0, 9, 26], look: [0, 1, 8] },
-  { key: 'director', name: 'مكتب المدير', desc: 'السيد حازم — الإدارة الكاملة', pos: [-9, 8, -6], look: [-13, 1, -11] },
-  { key: 'hr', name: 'الموارد البشرية والتطوير', desc: 'تقييمات، لوحة ترقيات، خطط تطوير', pos: [-1, 7, -6], look: [-4, 1, -12] },
-  { key: 'creative', name: 'الاستوديو الإبداعي', desc: 'أم خالد · مروان مسلماني', pos: [-12, 7, 8], look: [-15, 1, 4] },
-  { key: 'research', name: 'غرفة البحث', desc: 'مراجع بصرية · أدوات · ترندات', pos: [0, 7, 8], look: [-3, 1, 4] },
-  { key: 'media', name: 'غرفة الإنتاج الإعلامي', desc: 'مونتاج · صوت · موسيقى · جودة', pos: [10, 7, 8], look: [6, 1, 4] },
-  { key: 'meeting', name: 'قاعة الاجتماعات', desc: 'الاجتماعات والقرارات', pos: [11, 8, -6], look: [7, 1, -11] },
-  { key: 'archive', name: 'الأرشيف', desc: 'ذكاء الشركة والسجلات', pos: [15, 6, -4], look: [17, 1, -10] }
+  { key: 'lobby', name: 'البهو الرئيسي', short: 'البهو', desc: 'المدخل ومنسّق العمليات', pos: [0, 9, 26], look: [0, 1, 8] },
+  { key: 'director', name: 'مكتب المدير', short: 'المدير', desc: 'السيد حازم — الإدارة الكاملة', pos: [-9, 8, -6], look: [-13, 1, -11] },
+  { key: 'hr', name: 'الموارد البشرية والتطوير', short: 'الموارد البشرية', desc: 'تقييمات، لوحة ترقيات، خطط تطوير', pos: [-1, 7, -6], look: [-4, 1, -12] },
+  { key: 'creative', name: 'الاستوديو الإبداعي', short: 'الاستوديو', desc: 'أم خالد · مروان مسلماني', pos: [-12, 7, 8], look: [-15, 1, 4] },
+  { key: 'research', name: 'غرفة البحث', short: 'البحث', desc: 'مراجع بصرية · أدوات · ترندات', pos: [0, 7, 8], look: [-3, 1, 4] },
+  { key: 'media', name: 'غرفة الإنتاج الإعلامي', short: 'الإنتاج', desc: 'مونتاج · صوت · موسيقى · جودة', pos: [10, 7, 8], look: [6, 1, 4] },
+  { key: 'meeting', name: 'قاعة الاجتماعات', short: 'الاجتماعات', desc: 'الاجتماعات والقرارات', pos: [11, 8, -6], look: [7, 1, -11] },
+  { key: 'archive', name: 'الأرشيف', short: 'الأرشيف', desc: 'ذكاء الشركة والسجلات', pos: [15, 6, -4], look: [17, 1, -10] }
 ];
 
 NX.register('hq', {
@@ -30,7 +30,9 @@ NX.register('hq', {
     html += '<div class="hq-stage" id="hqStage">' +
       '<div id="hqCanvas" class="hq-canvas"></div>' +
       '<div class="hq-hud" id="hqHud">' + NX.HQ_ROOMS.map(function (r) {
-        return '<button class="hq-chip" data-act="hqRoom" data-room="' + r.key + '" type="button" title="' + NX.attr(r.desc) + '">' + NX.esc(r.name) + '</button>';
+        return '<button class="hq-chip" data-act="hqRoom" data-room="' + r.key + '" type="button" title="' + NX.attr(r.desc) + '">' +
+          '<span class="chip-full">' + NX.esc(r.name) + '</span>' +
+          '<span class="chip-short">' + NX.esc(r.short || r.name) + '</span></button>';
       }).join('') + '</div>' +
       '<div class="hq-tip" id="hqTip" hidden></div>' +
       '<div class="hq-legend">' +
@@ -113,6 +115,13 @@ NX.mountHQ = function () {
     });
     const load = document.getElementById('hqLoading');
     if (load) load.hidden = true;
+    NX.syncHud();
+    setTimeout(NX.syncHud, 150);
+    if (!window.__hudSyncBound) {
+      window.__hudSyncBound = true;
+      window.addEventListener('resize', function () { NX.syncHud(); });
+      window.addEventListener('orientationchange', function () { setTimeout(NX.syncHud, 260); });
+    }
   } catch (err) {
     console.error(err);
     fail('تعذّر تشغيل WebGL: ' + err.message);
@@ -160,4 +169,16 @@ NX.act.hqActions = function () {
       '<button class="btn" data-act="go" data-screen="tasks" type="button">كل المهام</button>' +
       '<button class="btn" data-act="go" data-screen="approvals" type="button">الموافقات</button></div>'
   });
+};
+
+/* المشهد يبدأ تحت صف شرائح الغرف مهما كان عدد صفوفها (لا شرائح فوق الغرفة) */
+NX.syncHud = function () {
+  const hud = document.getElementById('hqHud');
+  const cv = document.getElementById('hqCanvas');
+  const stage = document.getElementById('hqStage');
+  if (!hud || !cv || !stage) return;
+  const hb = hud.getBoundingClientRect();
+  const sb = stage.getBoundingClientRect();
+  const top = Math.max(0, Math.round(hb.bottom - sb.top) + 8);
+  if (cv.style.top !== top + 'px') cv.style.top = top + 'px';
 };

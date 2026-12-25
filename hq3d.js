@@ -886,6 +886,13 @@ window.NXHQ3D = {
     if (S.camera) fitView(S.camera.aspect);
   },
   fit: function (yaw, pitch) { fitView(S.camera ? S.camera.aspect : 1.6, yaw, pitch); },
+  hitAt: function (nx, ny) {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(nx, ny), S.camera);
+    const hits = ray.intersectObjects(S.pickables, false);
+    return { pickables: S.pickables.length, hits: hits.length,
+      id: hits.length ? (hits[0].object.userData.employeeId || null) : null };
+  },
   debug: function () {
     return { dist: CAM.dist, fit: S.fitDist, yaw: CAM.yaw, pitch: CAM.pitch,
       target: CAM.target.toArray(), aspect: S.camera ? S.camera.aspect : 0 };
