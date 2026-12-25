@@ -447,6 +447,7 @@ NX.go = function (screen, params) {
   document.querySelectorAll('.nav-item').forEach(function (b) {
     b.classList.toggle('active', b.dataset.screen === screen);
   });
+  if (NX.onLeave) { try { NX.onLeave(); } catch (e) { console.error(e); } NX.onLeave = null; }
   view.innerHTML = '';
   try {
     view.innerHTML = def.render(NX.ui.params) || '';
