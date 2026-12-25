@@ -370,3 +370,14 @@ p{margin:0 0 8px}
   .hq-hud{gap:4px}
   .hq-chip{font-size:11px;padding:5px 9px}
 }
+
+/* المقر على الهاتف — يجب أن تبقى بعد كتلة المقر أعلاه */
+@media (max-width:860px){
+  .hq-hud{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;pointer-events:auto;padding-bottom:4px;
+    scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .hq-hud::-webkit-scrollbar{display:none}
+  .hq-chip{flex:0 0 auto}
+  .hq-actions{display:none}
+  .hq-stage{height:min(64vh,520px);min-height:340px}
+  .hq-legend{display:none}
+}
