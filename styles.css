@@ -381,3 +381,7 @@ p{margin:0 0 8px}
   .hq-stage{height:min(64vh,520px);min-height:340px}
   .hq-legend{display:none}
 }
+
+/* شرائح المستوى لا تتكسر على سطرين داخل الجداول */
+.level-chip{white-space:nowrap}
+@media (max-width:860px){ .tbl td .level-chip{display:inline-block} }
