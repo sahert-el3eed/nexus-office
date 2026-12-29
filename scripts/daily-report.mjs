@@ -268,7 +268,7 @@ async function main() {
       date,
       generatedAt: now.toISOString(),
       ownerName: rep.ownerName,
-      toEmail: rep.email || '',
+      toEmail: rep.email || 'iyadyassers@gmail.com',
       title,
       text,
       counts: rep.counts,
