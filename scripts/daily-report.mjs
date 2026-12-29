@@ -72,7 +72,7 @@ async function listCompanies(token) {
 }
 
 async function writeLog(token, uid, dateKey, payload) {
-  const url = `${BASE}/reports/${uid}/log/${dateKey}`;
+  const url = `${BASE}/reports/${uid}/daily/${dateKey}`;
   const body = { fields: {} };
   for (const k of Object.keys(payload)) body.fields[k] = toValue(payload[k]);
   const r = await fetch(url, {
