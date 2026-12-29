@@ -1,0 +1,31 @@
+name: التقرير اليومي
+
+on:
+  schedule:
+    # 12:00 بتوقيت القاهرة
+    - cron: '0 12 * * *'
+      timezone: 'Africa/Cairo'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: بناء التقرير وكتابته في Firestore
+        env:
+          FB_BOT_EMAIL: ${{ secrets.FB_BOT_EMAIL }}
+          FB_BOT_PASS: ${{ secrets.FB_BOT_PASS }}
+        run: node scripts/daily-report.mjs

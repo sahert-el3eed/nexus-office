@@ -1,0 +1,251 @@
+/* ============================================================
+   NEXUS OFFICE — الشاشات (د): الموارد البشرية، تقييم الأفكار، ذكاء الشركة
+   ============================================================ */
+
+/* ============================ الموارد البشرية ============================ */
+NX.register('hr', {
+  title: 'الموارد البشرية والتطوير',
+  render: function () {
+    const evals = NX.state.evaluations.slice().sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
+    const plans = NX.state.devPlans.slice().sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
+    const w = NX.state.settings.hrWeights;
+
+    let html = '<div class="page-head"><div><h1>الموارد البشرية والتطوير</h1>' +
+      '<div class="sub">تقييم شهري من 100 نقطة بأوزان ثابتة، وخطط تطوير وسجل كامل</div></div>' +
+      '<div class="spacer"></div><button class="btn primary" data-act="newEvaluation">+ تقييم شهري</button>' +
+      '<button class="btn" data-act="newDevPlan">+ خطة تطوير</button></div>';
+
+    html += '<div class="card mb"><div class="card-h"><h3>أوزان التقييم (100 نقطة)</h3></div>' +
+      '<div class="grid g3">' + w.map(function (x) {
+        return '<div class="stat-line"><span>' + NX.esc(x.label) + '</span><strong>' + x.max + ' نقطة</strong></div>';
+      }).join('') + '</div>' +
+      '<div class="note small mt-s">كل تقييم يجب أن يستند إلى دليل: مهام مكتملة، مراجعات، التزام بالمواعيد، ومساهمات في ذكاء الشركة. التقييم بلا دليل غير مسموح.</div></div>';
+
+    html += '<div class="grid g2">' +
+      '<div class="card"><div class="card-h"><h3>التقييمات الشهرية</h3></div>' +
+      (evals.length ? '<table class="tbl"><thead><tr><th>الموظف</th><th>الشهر</th><th>الدرجة</th><th></th></tr></thead><tbody>' +
+        evals.slice(0, 20).map(function (v) {
+          const e = NX.personById(v.employeeId);
+          return '<tr><td class="small">' + NX.esc(e ? e.name : '—') + '</td><td class="small">' + NX.esc(NX.monthLabel(v.month)) + '</td>' +
+            '<td><strong>' + v.total + '</strong> / 100</td>' +
+            '<td><button class="btn sm" data-act="openEval" data-id="' + NX.attr(v.id) + '">تفاصيل</button></td></tr>';
+        }).join('') + '</tbody></table>' : NX.empty('لا تقييمات بعد')) + '</div>' +
+      '<div class="card"><div class="card-h"><h3>خطط التطوير</h3></div>' +
+      (plans.length ? plans.slice(0, 12).map(function (p) {
+        const e = NX.personById(p.employeeId);
+        return '<div class="kb-item" style="margin-bottom:8px"><div class="row"><strong class="small">' + NX.esc(p.title) + '</strong>' +
+          '<span class="right badge-i ' + (p.status === 'مكتملة' ? 'b-completed' : 'b-in_progress') + '">' + NX.esc(p.status) + '</span></div>' +
+          '<div class="xs muted">' + NX.esc(e ? e.name : '—') + ' · ' + NX.fmtDate(p.ts) + '</div>' +
+          '<div class="small mt-s">' + NX.nl2br(p.details || '') + '</div></div>';
+      }).join('') : NX.empty('لا خطط تطوير بعد')) + '</div></div>';
+
+    html += '<div class="card mt"><div class="card-h"><h3>لوحة تطوير الفريق</h3></div>' +
+      '<table class="tbl"><thead><tr><th>الموظف</th><th>المستوى</th><th>XP</th><th>آخر تقييم</th><th>خطط التطوير</th><th>ملاحظات</th></tr></thead><tbody>' +
+      NX.state.employees.map(function (e) {
+        const xp = NX.empXp(e.id); const l = NX.levelInfo(xp);
+        const last = NX.state.evaluations.filter(function (v) { return v.employeeId === e.id; }).sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); })[0];
+        const pc = NX.state.devPlans.filter(function (p) { return p.employeeId === e.id; }).length;
+        return '<tr><td>' + NX.personCell(e) + '</td><td><span class="level-chip">L' + l.level + '</span></td>' +
+          '<td class="num">' + xp + '</td><td>' + (last ? '<strong>' + last.total + '</strong>' : '—') + '</td>' +
+          '<td class="num">' + pc + '</td><td class="small muted">' + ((e.notes || []).length) + '</td></tr>';
+      }).join('') + '</tbody></table></div>';
+
+    return html;
+  }
+});
+
+NX.act.openEval = function (d) {
+  const v = NX.state.evaluations.filter(function (x) { return x.id === d.id; })[0];
+  if (!v) return;
+  const e = NX.personById(v.employeeId);
+  const w = NX.state.settings.hrWeights;
+  let body = '<div class="row">' + NX.chartRing(v.total, 100, 72, '#2f6fed') +
+    '<div><strong>' + NX.esc(e ? e.name : '—') + '</strong><div class="small muted">' + NX.esc(NX.monthLabel(v.month)) + ' · بواسطة ' + NX.esc(v.evaluator) + '</div></div></div>' +
+    '<div class="divider"></div><table class="tbl"><thead><tr><th>المعيار</th><th>الدرجة</th><th>الحد الأقصى</th></tr></thead><tbody>' +
+    w.map(function (x) {
+      return '<tr><td>' + NX.esc(x.label) + '</td><td class="num">' + (v.scores[x.key] || 0) + '</td><td class="num muted">' + x.max + '</td></tr>';
+    }).join('') + '</tbody></table>' +
+    '<div class="divider"></div><div class="small"><strong>الدليل:</strong></div><div class="small muted">' + NX.nl2br(v.evidence || 'لم يُسجّل دليل') + '</div>' +
+    (v.recommendation ? '<div class="mt-s small"><strong>توصية التطوير:</strong> ' + NX.esc(v.recommendation) + '</div>' : '');
+  NX.modal({ title: 'تقييم — ' + (e ? e.name : ''), body: body });
+};
+
+/* ============================ تقييم الأفكار ============================ */
+NX.register('ideas', {
+  title: 'تقييم الأفكار',
+  render: function () {
+    const ideas = NX.state.ideas.slice().sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
+    const w = NX.state.settings.ideaWeights;
+
+    let html = '<div class="page-head"><div><h1>تقييم الأفكار</h1>' +
+      '<div class="sub">كل فكرة تُقيَّم من 100 بأوزان ثابتة، مع نقاط القوة والضعف والتحسينات وصعوبة التنفيذ والموارد</div></div>' +
+      '<div class="spacer"></div><button class="btn primary" data-act="newIdea">+ فكرة جديدة</button></div>';
+
+    html += '<div class="card mb"><div class="row" style="gap:16px;flex-wrap:wrap">' + w.map(function (x) {
+      return '<div class="small"><strong>' + NX.esc(x.label) + '</strong> <span class="muted">' + x.max + '</span></div>';
+    }).join('') + '</div></div>';
+
+    if (!ideas.length) {
+      html += '<div class="card">' + NX.empty('لا أفكار مسجّلة بعد. الفكرة تُسجَّل بعد أن يقدّمها موظف فعليًا.', '◈') + '</div>';
+      return html;
+    }
+    html += '<div class="grid g2">';
+    ideas.forEach(function (idea) {
+      const ev = NX.state.ideaEvals.filter(function (x) { return x.ideaId === idea.id; }).sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); })[0];
+      const e = NX.personById(idea.employeeId);
+      html += '<div class="card"><div class="row"><strong>' + NX.esc(idea.title) + '</strong>' +
+        '<span class="right">' + (ev ? '<span class="badge-i b-violet">' + ev.total + '/100</span>' : '<span class="badge-i b-off">بلا تقييم</span>') + '</span></div>' +
+        '<div class="xs muted" style="margin:3px 0 6px">' + NX.esc(e ? e.name : '—') + ' · ' + NX.fmtDate(idea.ts) + ' · ' + NX.esc(idea.category || 'عام') + '</div>' +
+        '<p class="small">' + NX.esc(idea.description || '') + '</p>' +
+        '<div class="row"><button class="btn sm" data-act="openIdea" data-id="' + NX.attr(idea.id) + '">التفاصيل</button>' +
+        (ev ? '' : '<button class="btn sm primary" data-act="evaluateIdea" data-id="' + NX.attr(idea.id) + '">تقييم</button>') + '</div></div>';
+    });
+    html += '</div>';
+    return html;
+  }
+});
+
+NX.act.openIdea = function (d) {
+  const idea = NX.state.ideas.filter(function (x) { return x.id === d.id; })[0];
+  if (!idea) return;
+  const ev = NX.state.ideaEvals.filter(function (x) { return x.ideaId === idea.id; }).sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); })[0];
+  const e = NX.personById(idea.employeeId);
+  const w = NX.state.settings.ideaWeights;
+  let body = '<div class="small muted">' + NX.esc(e ? e.name : '—') + ' · ' + NX.fmtDate(idea.ts) + '</div>' +
+    '<p class="small mt-s">' + NX.nl2br(idea.description || '') + '</p>';
+  if (ev) {
+    body += '<div class="divider"></div><div class="row">' + NX.chartRing(ev.total, 100, 72, '#5b3fbf') +
+      '<div><strong>النتيجة ' + ev.total + ' / 100</strong><div class="small muted">قيّمها ' + NX.esc(ev.evaluator) + ' · ' + NX.fmtDate(ev.ts) + '</div></div></div>' +
+      '<table class="tbl mt-s"><thead><tr><th>المعيار</th><th>الدرجة</th><th>الأقصى</th></tr></thead><tbody>' +
+      w.map(function (x) { return '<tr><td>' + NX.esc(x.label) + '</td><td class="num">' + (ev.scores[x.key] || 0) + '</td><td class="num muted">' + x.max + '</td></tr>'; }).join('') +
+      '</tbody></table>' +
+      '<div class="grid g2 mt">' +
+      '<div><strong class="small">نقاط القوة</strong><div class="small muted">' + NX.nl2br(ev.strengths || '—') + '</div></div>' +
+      '<div><strong class="small">نقاط الضعف</strong><div class="small muted">' + NX.nl2br(ev.weaknesses || '—') + '</div></div>' +
+      '<div><strong class="small">تحسينات مقترحة</strong><div class="small muted">' + NX.nl2br(ev.improvements || '—') + '</div></div>' +
+      '<div><strong class="small">صعوبة التنفيذ</strong><div class="small muted">' + NX.esc(ev.difficulty || '—') + '</div>' +
+      '<strong class="small">الموارد التقديرية</strong><div class="small muted">' + NX.esc(ev.resources || '—') + '</div></div></div>';
+  } else {
+    body += '<div class="note mt-s">لم تُقيَّم هذه الفكرة بعد.</div><button class="btn primary mt-s" data-act="evaluateIdea" data-id="' + NX.attr(idea.id) + '">تقييم الآن</button>';
+  }
+  NX.modal({ title: idea.title, body: body, wide: true });
+};
+
+/* ============================ ذكاء الشركة ============================ */
+NX.register('knowledge', {
+  title: 'ذكاء الشركة',
+  render: function () {
+    const f = NX.ui.tab.kb || (NX.ui.tab.kb = { q: '', cat: 'all', emp: 'all' });
+    let list = NX.state.knowledge.slice();
+    if (f.cat !== 'all') list = list.filter(function (k) { return k.category === f.cat; });
+    if (f.emp !== 'all') list = list.filter(function (k) { return k.employeeId === f.emp; });
+    if (f.q) {
+      const q = f.q.toLowerCase();
+      list = list.filter(function (k) {
+        return (k.title + ' ' + (k.summary || '') + ' ' + (k.body || '') + ' ' + (k.tags || []).join(' ') + ' ' + (k.source || '')).toLowerCase().indexOf(q) >= 0;
+      });
+    }
+    list.sort(function (a, b) { return (b.date || b.ts || '').localeCompare(a.date || a.ts || ''); });
+
+    let html = '<div class="page-head"><div><h1>NEXUS COMPANY INTELLIGENCE</h1>' +
+      '<div class="sub">قاعدة معرفة الشركة: بحث، تصنيفات، وسوم، مصادر، تواريخ، ونسبة لكل موظف</div></div>' +
+      '<div class="spacer"></div><button class="btn primary" data-act="newKnowledge">+ إضافة معرفة</button></div>';
+
+    html += '<div class="card mb"><div class="inline-form">' +
+      '<div class="field" style="flex:2"><label>بحث</label><input data-kb="q" value="' + NX.attr(f.q) + '" placeholder="كلمة، مصدر، وسم…"></div>' +
+      '<div class="field"><label>التصنيف</label><select data-kb="cat"><option value="all">الكل</option>' +
+      NX.KB_CATEGORIES.map(function (c) { return '<option' + (f.cat === c ? ' selected' : '') + '>' + NX.esc(c) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label>الموظف</label><select data-kb="emp"><option value="all">الكل</option>' +
+      NX.state.employees.map(function (e) { return '<option value="' + NX.attr(e.id) + '"' + (f.emp === e.id ? ' selected' : '') + '>' + NX.esc(e.name) + '</option>'; }).join('') + '</select></div>' +
+      '</div></div>';
+
+    html += '<div class="xs muted mb">' + list.length + ' من ' + NX.state.knowledge.length + ' سجلًا</div>';
+    if (!list.length) {
+      html += '<div class="card">' + NX.empty(NX.state.knowledge.length ? 'لا نتائج مطابقة' : 'قاعدة المعرفة فارغة. تُضاف إليها نتائج بحث حقيقية فقط، مع المصدر والتاريخ.', '◇') + '</div>';
+      return html;
+    }
+    html += '<div class="grid g2">';
+    list.forEach(function (k) {
+      const e = NX.personById(k.employeeId);
+      html += '<div class="kb-item"><h4>' + NX.esc(k.title) + '</h4>' +
+        '<div class="small muted">' + NX.esc(k.summary || '') + '</div>' +
+        '<div class="kb-meta"><span class="badge-i b-violet">' + NX.esc(k.category) + '</span>' +
+        '<span>' + NX.esc(e ? e.name : '—') + '</span><span>' + NX.fmtDate(k.date || k.ts) + '</span>' +
+        (k.source ? '<span>المصدر: ' + (k.sourceUrl ? '<a href="' + NX.attr(k.sourceUrl) + '" target="_blank" rel="noopener">' + NX.esc(k.source) + '</a>' : NX.esc(k.source)) + '</span>' : '<span class="badge-i b-off">بلا مصدر</span>') +
+        '</div>' +
+        ((k.tags || []).length ? '<div class="mt-s">' + k.tags.map(function (t) { return '<span class="tag">' + NX.esc(t) + '</span>'; }).join('') + '</div>' : '') +
+        '<div class="row mt-s"><button class="btn sm" data-act="openKb" data-id="' + NX.attr(k.id) + '">قراءة</button></div></div>';
+    });
+    html += '</div>';
+    return html;
+  }
+});
+
+NX.act.openKb = function (d) {
+  const k = NX.state.knowledge.filter(function (x) { return x.id === d.id; })[0];
+  if (!k) return;
+  const e = NX.personById(k.employeeId);
+  NX.modal({
+    title: k.title,
+    body: '<div class="kb-meta mb"><span class="badge-i b-violet">' + NX.esc(k.category) + '</span>' +
+      '<span>' + NX.esc(e ? e.name : '—') + '</span><span>' + NX.fmtDate(k.date || k.ts) + '</span>' +
+      (k.source ? '<span>' + (k.sourceUrl ? '<a href="' + NX.attr(k.sourceUrl) + '" target="_blank" rel="noopener">' + NX.esc(k.source) + '</a>' : NX.esc(k.source)) + '</span>' : '') + '</div>' +
+      '<p class="small">' + NX.nl2br(k.summary || '') + '</p><div class="divider"></div>' +
+      '<div class="small" style="white-space:pre-wrap">' + NX.esc(k.body || '') + '</div>'
+  });
+};
+
+/* ---------- تقييم الفكرة: نموذج ---------- */
+NX.ideaEvalForm = function (ideaId) {
+  const idea = NX.state.ideas.filter(function (x) { return x.id === ideaId; })[0];
+  if (!idea) return;
+  const w = NX.state.settings.ideaWeights;
+  let rows = w.map(function (x) {
+    return '<div class="eval-row"><span>' + NX.esc(x.label) + ' <span class="weight-note">(من ' + x.max + ')</span></span>' +
+      '<input type="range" min="0" max="' + x.max + '" step="1" value="' + Math.round(x.max * 0.6) + '" data-ie="' + x.key + '" oninput="this.parentNode.querySelector(\'b\').textContent=this.value">' +
+      '<b>' + Math.round(x.max * 0.6) + '</b></div>';
+  }).join('');
+  NX.modal({
+    title: 'تقييم الفكرة: ' + idea.title, wide: true,
+    body: '<div class="form"><div class="card" style="box-shadow:none"><div class="eval-grid">' + rows + '</div>' +
+      '<div class="row mt-s"><span class="right small">الإجمالي: <strong id="ieTotal">—</strong> / 100</span></div></div>' +
+      '<div class="f2"><div class="field"><label>نقاط القوة</label><textarea id="ieS"></textarea></div>' +
+      '<div class="field"><label>نقاط الضعف</label><textarea id="ieW"></textarea></div></div>' +
+      '<div class="field"><label>تحسينات مقترحة</label><textarea id="ieI"></textarea></div>' +
+      '<div class="f2"><div class="field"><label>صعوبة التنفيذ</label><select id="ieD"><option>منخفضة</option><option selected>متوسطة</option><option>عالية</option><option>عالية جدًا</option></select></div>' +
+      '<div class="field"><label>الموارد التقديرية</label><input id="ieR" placeholder="وقت، أدوات، ميزانية"></div></div>' +
+      '<div class="field"><label>قرار المدير</label><select id="ieDec"><option value="approved">اعتماد</option><option value="revisions">طلب تعديلات</option><option value="rejected">رفض</option></select></div>' +
+      '</div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="ieSave" type="button">حفظ التقييم</button>',
+    onMount: function (wrap) {
+      const total = function () {
+        let s = 0;
+        wrap.querySelectorAll('[data-ie]').forEach(function (r) { s += Number(r.value); });
+        return s;
+      };
+      const upd = function () { wrap.querySelector('#ieTotal').textContent = total(); };
+      wrap.querySelectorAll('[data-ie]').forEach(function (r) { r.addEventListener('input', upd); });
+      upd();
+      wrap.querySelector('#ieSave').addEventListener('click', function () {
+        const scores = {};
+        wrap.querySelectorAll('[data-ie]').forEach(function (r) { scores[r.dataset.ie] = Number(r.value); });
+        const ev = {
+          id: NX.uid('iev'), ideaId: idea.id, scores: scores, total: total(),
+          strengths: wrap.querySelector('#ieS').value.trim(),
+          weaknesses: wrap.querySelector('#ieW').value.trim(),
+          improvements: wrap.querySelector('#ieI').value.trim(),
+          difficulty: wrap.querySelector('#ieD').value,
+          resources: wrap.querySelector('#ieR').value.trim(),
+          decision: wrap.querySelector('#ieDec').value,
+          evaluator: NX.actorName(), ts: NX.now()
+        };
+        NX.state.ideaEvals.push(ev);
+        NX.log('قيّم فكرة (' + ev.total + '/100)', 'idea', idea.id, idea.title);
+        NX.notify('idea', 'تقييم فكرة: ' + idea.title, 'النتيجة ' + ev.total + '/100 — ' + (ev.decision === 'approved' ? 'معتمدة' : ev.decision === 'rejected' ? 'مرفوضة' : 'تحتاج تعديلات'), { screen: 'ideas' });
+        NX.save(); NX.closeModal(); NX.go('ideas'); NX.toast('تم حفظ التقييم', 'ok');
+      });
+    }
+  });
+};
+
+NX.act.evaluateIdea = function (d) { NX.closeModal(); NX.ideaEvalForm(d.id); };
