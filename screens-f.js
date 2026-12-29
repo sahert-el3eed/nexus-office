@@ -132,8 +132,8 @@ NX.register('settings', {
         const it = s.integrations[k];
         const ok = it.status === 'connected';
         return '<div class="stat-line"><span>' + NX.esc(it.label) + '</span>' +
-          '<span class="badge-i ' + (ok ? 'b-completed' : it.status === 'local' ? 'b-normal' : 'b-off') + '">' +
-          (ok ? 'متصّل' : it.status === 'local' ? 'محلي' : 'غير متصل') + '</span></div>' +
+          '<span class="badge-i ' + (ok ? 'b-completed' : (it.status === 'local' || it.status === 'cloud') ? 'b-normal' : 'b-off') + '">' +
+          (ok ? 'متصّل' : it.status === 'cloud' ? 'سحابي' : it.status === 'local' ? 'محلي' : 'غير متصل') + '</span></div>' +
           '<div class="xs muted" style="margin-bottom:8px">' + NX.esc(it.note) + '</div>';
       }).join('') + '</div></div>';
 
@@ -141,20 +141,21 @@ NX.register('settings', {
       '<div class="row"><button class="btn primary" data-act="exportJson">تصدير JSON</button>' +
       '<button class="btn" data-act="importJson">استيراد JSON</button>' +
       '<button class="btn danger" data-act="resetData">مسح كل البيانات</button></div>' +
-      '<div class="note small mt-s">البيانات في localStorage على هذا المتصفح فقط. التصدير يحفظ نسخة كاملة، والاستيراد يستبدل الحالة الحالية بعد تأكيد.</div></div>' +
-      '<div class="card"><div class="card-h"><h3>الأمان والرمز</h3></div>' +
+      '<div class="note small mt-s">بيانات الشركة في السحابة (Firestore) وتظهر على كل جهاز تدخل منه بحساب الشركة. النسخة المحلية في هذا المتصفح للعمل دون اتصال فقط. التصدير يحفظ نسخة كاملة، والاستيراد يستبدل الحالة الحالية بعد تأكيد.</div></div>' +
+      '<div class="card"><div class="card-h"><h3>حساب الشركة</h3></div>' +
       '<div class="kv"><dt>المالك</dt><dd>' + NX.esc(NX.state.owner.name) + '</dd>' +
-      '<dt>الرمز</dt><dd>' + (NX.state.owner.passcodeHash ? 'مضبوط' : 'غير مضبوط') + '</dd>' +
+      '<dt>البريد</dt><dd dir="ltr">' + NX.esc(NX.state.owner.email || '—') + '</dd>' +
       '<dt>آخر دخول</dt><dd>' + NX.fmtDateTime(NX.state.owner.lastLogin) + '</dd></div>' +
-      '<button class="btn mt-s" data-act="changePass">تغيير رمز الدخول</button>' +
-      '<div class="hint mt-s">الرمز محلي على هذا الجهاز وليس حماية سيرفر. أي شخص يفتح هذا المتصفح بعد الدخول يرى البيانات.</div></div></div>';
+      '<button class="btn mt-s" data-act="changePass">تغيير كلمة السر</button>' +
+      '<div class="hint mt-s">حساب الشركة واحد ويُستخدم على كل الأجهزة. من يملك كلمة السر يرى بيانات الشركة.</div></div></div>';
 
     html += '<div class="card mt"><div class="card-h"><h3>التقارير والجدولة</h3></div>' +
-      '<div class="kv"><dt>موعد التقرير المطلوب</dt><dd>' + NX.esc(s.reportHour) + ' · ' + NX.esc(s.reportTimezone) + '</dd>' +
-      '<dt>التسليم المجدول</dt><dd><span class="badge-i b-off">غير متصل</span></dd>' +
+      '<div class="kv"><dt>موعد التقرير</dt><dd>' + NX.esc(s.reportHour) + ' · ' + NX.esc(s.reportTimezone) + '</dd>' +
+      '<dt>يُرسل إلى</dt><dd dir="ltr">' + NX.esc((s.report && s.report.email) || NX.state.owner.email || '—') + '</dd>' +
+      '<dt>آخر تقرير أُرسل</dt><dd id="lastReportLine">' + (NX.cloud && NX.cloud.lastReport ? NX.fmtDateTime(NX.cloud.lastReport) : 'لم يُسجَّل إرسال بعد') + '</dd>' +
       '<dt>الترقية التلقائية</dt><dd>' + (s.allowAutoPromotion ? 'مفعّلة' : 'ممنوعة — كل ترقية تحتاج قرار المالك') + '</dd>' +
       '<dt>XP بدون دليل</dt><dd>' + (s.requireEvidenceForXp ? 'ممنوعة' : 'مسموحة') + '</dd></div>' +
-      '<div class="small muted mt-s">التسليم بالبريد في الموعد المحدد يحتاج خدمة جدولة واتصال بريد. لا شيء منهما متصل هنا، فلا يُدّعى أنه يعمل.</div></div>';
+      '<div class="small muted mt-s">التقرير يُبنى من العمل المسجّل فعليًا في الشركة وتُجهّزه مهمة مجدولة يوميًا الساعة 12:00 بتوقيت القاهرة. البريد غير موصول بعد: البريد محفوظ لتفعيله لاحقًا، والتقرير اليومي يُسلَّم لك في محادثتك مع Instinct.</div></div>';
 
     return html;
   }

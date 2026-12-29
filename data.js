@@ -213,7 +213,7 @@ NX.DEFAULT_INTEGRATIONS = {
   emailDelivery: { label: 'تسليم التقارير بالبريد', status: 'not_connected', note: 'التسليم المجدول الساعة 12:00 غير مفعّل في هذه المرحلة؛ التقرير يُنشأ داخل التطبيق فقط.' },
   aiEngine: { label: 'محرك تنفيذ الذكاء الاصطناعي', status: 'not_connected', note: 'التطبيق لا يحتوي محرك تنفيذ. كل سجل هنا يُدخله المالك أو المدير بعد تنفيذ حقيقي خارجه.' },
   scheduler: { label: 'خدمة جدولة خارجية', status: 'not_connected', note: 'لا توجد خدمة جدولة؛ التنبيهات داخل التطبيق فقط وتعتمد على فتحه.' },
-  storage: { label: 'قاعدة البيانات', status: 'local', note: 'التخزين محلي في المتصفح (localStorage) مع تصدير واستيراد JSON.' },
+  storage: { label: 'قاعدة البيانات', status: 'cloud', note: 'قاعدة البيانات في السحابة (Firebase Firestore): بيانات الشركة نفسها على كل جهاز، ونسخة محلية للعمل دون اتصال.' },
   githubPages: { label: 'الاستضافة', status: 'connected', note: 'موقع ثابت على GitHub Pages.' }
 };
 

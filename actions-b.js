@@ -339,11 +339,9 @@ NX.act.importJson = function () {
 
 NX.act.resetData = function () {
   NX.confirm('مسح كل البيانات', 'سيُحذف كل شيء: المهام والمشاريع والخبرة والتقارير. لا يمكن التراجع إلا من نسخة مصدّرة.', function () {
-    const hash = NX.state.owner.passcodeHash;
-    const salt = NX.state.owner.passcodeSalt;
+    const keep = JSON.parse(JSON.stringify(NX.state.owner || {}));
     NX.state = NX.blankState();
-    NX.state.owner.passcodeHash = hash;
-    NX.state.owner.passcodeSalt = salt;
+    NX.state.owner = Object.assign(NX.state.owner, keep);
     NX.save(); NX.go('dashboard');
     NX.toast('تم مسح البيانات', 'warn');
   }, 'مسح نهائي', true);

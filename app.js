@@ -59,99 +59,141 @@ NX.showAuth = function (mode, err) {
   document.getElementById('authGate').hidden = false;
   document.getElementById('app').hidden = true;
   const body = document.getElementById('authBody');
-  const hasPass = NX.state && NX.state.owner.passcodeHash;
+  const cloudOK = NX.cloud && NX.cloud.available && NX.cloud.available();
+  const cloudNote = cloudOK ? '' : '<div class="auth-err">تعذّر تحميل مكتبة السحابة الآن. يمكنك المتابعة بنسخة هذا الجهاز.</div>';
+  const localNote = cloudOK ? '' : '<div class="auth-foot"><a href="#" id="localGo">متابعة بنسخة هذا الجهاز</a></div>';
 
-  if (mode === 'login') {
-    body.innerHTML = '<div class="auth-title">الدخول إلى NEXUS OFFICE</div>' +
-      '<div class="auth-desc">أدخل رمز المالك للمتابعة.</div>' +
-      (err ? '<div class="auth-err">' + NX.esc(err) + '</div>' : '') +
-      '<div class="form"><div class="field"><label>رمز الدخول</label>' +
-      '<input id="passInput" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••"></div>' +
-      '<button class="btn primary" id="passGo" type="button">دخول</button></div>' +
-      '<div class="auth-foot"><a href="#" id="forgotLink">نسيت الرمز؟</a></div>';
-    const go = function () {
-      const v = document.getElementById('passInput').value;
-      NX.hashPass(v, NX.state.owner.passcodeSalt || '').then(function (h) {
-        if (h === NX.state.owner.passcodeHash) {
-          NX.state.owner.lastLogin = NX.now();
-          NX.save();
-          NX.startApp();
-        } else {
-          NX.showAuth('login', 'رمز غير صحيح');
-        }
-      });
-    };
-    document.getElementById('passGo').addEventListener('click', go);
-    document.getElementById('passInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
-    document.getElementById('forgotLink').addEventListener('click', function (e) {
-      e.preventDefault();
-      NX.confirm('نسيت الرمز', 'لا يوجد استرجاع للرمز لأن كل شيء محلي. المسار الوحيد هو مسح بيانات المتصفح لهذا الموقع ثم إعداد رمز جديد — وهذا يمسح كل السجلات.', function () {
-        NX.confirm('تأكيد المسح', 'هل تريد مسح كل البيانات وإعادة إعداد الرمز؟', function () {
-          try { localStorage.removeItem(NX.APP.storageKey); } catch (e) {}
-          NX.state = NX.blankState();
-          NX.save();
-          NX.showAuth('setup');
-        }, 'نعم، امسح', true);
-      }, 'متابعة', true);
-    });
-    setTimeout(function () { const el = document.getElementById('passInput'); if (el) el.focus(); }, 60);
+  if (mode === 'loading') {
+    body.innerHTML = '<div class="auth-title">NEXUS OFFICE</div>' +
+      '<div class="auth-desc">جارٍ تحميل بيانات الشركة من السحابة…</div>';
     return;
   }
 
-  body.innerHTML = '<div class="auth-title">إعداد أول مرة</div>' +
-    '<div class="auth-desc">هذا التطبيق محلي بالكامل. أنشئ رمز دخول للمالك (4 أرقام أو أكثر). ' +
-    'الشركة تبدأ فارغة: السيد حازم و11 موظفًا فقط، بلا مهام ولا نتائج.</div>' +
+  if (mode === 'setup') {
+    body.innerHTML = '<div class="auth-title">إنشاء شركة</div>' +
+      '<div class="auth-desc">حساب شركة واحد يُستخدم على كل أجهزتك، وبيانات الشركة تُحفظ في السحابة فتظهر على أي جهاز تدخل منه.</div>' +
+      cloudNote +
+      (err ? '<div class="auth-err">' + NX.esc(err) + '</div>' : '') +
+      '<div class="form">' +
+      '<div class="field"><label>اسم المالك</label><input id="ownerName" value="' + NX.attr((NX.state.owner && NX.state.owner.name) || 'إياد ياسر') + '"></div>' +
+      '<div class="field"><label>بريد الشركة</label><input id="ownerEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" dir="ltr"></div>' +
+      '<div class="field"><label>كلمة السر</label><input id="passNew" type="password" autocomplete="new-password" placeholder="6 أحرف على الأقل"></div>' +
+      '<div class="field"><label>تأكيد كلمة السر</label><input id="passNew2" type="password" autocomplete="new-password"></div>' +
+      '<button class="btn primary" id="passSet" type="button">إنشاء الشركة والدخول</button></div>' +
+      '<div class="auth-foot"><a href="#" id="toLogin">لدي حساب بالفعل</a></div>';
+    document.getElementById('toLogin').addEventListener('click', function (e) { e.preventDefault(); NX.showAuth('login'); });
+    document.getElementById('passSet').addEventListener('click', function () {
+      const name = (document.getElementById('ownerName').value || '').trim() || 'المالك';
+      const email = (document.getElementById('ownerEmail').value || '').trim();
+      const p1 = document.getElementById('passNew').value || '';
+      const p2 = document.getElementById('passNew2').value || '';
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { NX.showAuth('setup', 'اكتب بريدًا صحيحًا — عليه يصل التقرير اليومي'); return; }
+      if (p1.length < 6) { NX.showAuth('setup', 'كلمة السر قصيرة — 6 أحرف على الأقل'); return; }
+      if (p1 !== p2) { NX.showAuth('setup', 'كلمتا السر غير متطابقتين'); return; }
+      NX.showAuth('loading');
+      NX.cloud.signUp(email, p1).then(function (cred) {
+        const uid = cred.user.uid;
+        const keep = NX.state && NX.state.owner && NX.state.owner.name && (NX.state.owner.passcodeHash || (NX.state.activity && NX.state.activity.length));
+        if (!keep) NX.state = NX.blankState();
+        NX.state.owner.name = name;
+        NX.state.owner.email = email;
+        NX.state.owner.uid = uid;
+        NX.state.owner.createdAt = NX.state.owner.createdAt || NX.now();
+        NX.state.owner.lastLogin = NX.now();
+        NX.state.settings.report = Object.assign({ enabled: true }, NX.state.settings.report || {}, { email: email });
+        NX.log('أنشأ حساب الشركة', 'owner', 'OWNER', email);
+        NX.save();
+        return NX.cloud.flush();
+      }).then(function () {
+        NX.recalcAll();
+        NX.cloud.watch(NX.state.owner.uid, function () { NX.go(NX.ui.screen); NX.toast('تم تحديث البيانات من جهاز آخر', 'ok'); });
+        NX.startApp();
+        NX.toast('تم إنشاء الشركة وحفظها في السحابة', 'ok');
+      }).catch(function (e) {
+        NX.showAuth('setup', NX.cloud.errorText(e));
+      });
+    });
+    return;
+  }
+
+  body.innerHTML = '<div class="auth-title">الدخول إلى NEXUS OFFICE</div>' +
+    '<div class="auth-desc">بريد الشركة وكلمة السر. نفس الحساب يعمل على كل أجهزتك، وبيانات الشركة تُقرأ من السحابة.</div>' +
+    cloudNote +
     (err ? '<div class="auth-err">' + NX.esc(err) + '</div>' : '') +
-    '<div class="form"><div class="field"><label>اسم المالك</label>' +
-    '<input id="ownerName" value="' + NX.attr(NX.state.owner.name) + '"></div>' +
-    '<div class="field"><label>رمز الدخول</label><input id="passNew" type="password" inputmode="numeric" placeholder="4 أرقام على الأقل"></div>' +
-    '<div class="field"><label>تأكيد الرمز</label><input id="passNew2" type="password" inputmode="numeric"></div>' +
-    '<button class="btn primary" id="passSet" type="button">إنشاء الشركة والدخول</button></div>';
-  document.getElementById('passSet').addEventListener('click', function () {
-    const p1 = document.getElementById('passNew').value.trim();
-    const p2 = document.getElementById('passNew2').value.trim();
-    const name = document.getElementById('ownerName').value.trim() || 'المالك';
-    if (p1.length < 4) { NX.showAuth('setup', 'الرمز قصير — 4 خانات على الأقل'); return; }
-    if (p1 !== p2) { NX.showAuth('setup', 'الرمزان غير متطابقين'); return; }
-    const salt = NX.makeSalt();
-    NX.hashPass(p1, salt).then(function (h) {
-      NX.state.owner.name = name;
-      NX.state.owner.passcodeSalt = salt;
-      NX.state.owner.passcodeHash = h;
-      NX.state.owner.createdAt = NX.now();
-      NX.state.owner.lastLogin = NX.now();
-      NX.log('أنشأ حساب المالك', 'owner', 'OWNER', name);
-      NX.save();
+    '<div class="form">' +
+    '<div class="field"><label>بريد الشركة</label><input id="loginEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" dir="ltr" value="' + NX.attr((NX.state.owner && NX.state.owner.email) || '') + '"></div>' +
+    '<div class="field"><label>كلمة السر</label><input id="loginPass" type="password" autocomplete="current-password"></div>' +
+    '<button class="btn primary" id="loginGo" type="button">دخول</button></div>' +
+    '<div class="auth-foot"><a href="#" id="toSetup">إنشاء شركة جديدة</a> · <a href="#" id="forgotLink">نسيت كلمة السر؟</a></div>' + localNote;
+
+  const go = function () {
+    const email = (document.getElementById('loginEmail').value || '').trim();
+    const pass = document.getElementById('loginPass').value || '';
+    if (!email || !pass) { NX.showAuth('login', 'اكتب البريد وكلمة السر'); return; }
+    NX.showAuth('loading');
+    NX.cloud.signIn(email, pass).then(function (cred) {
+      const uid = cred.user.uid;
+      return NX.cloud.pull(uid).then(function (remote) {
+        if (remote) NX.state = NX.migrate(remote);
+        else {
+          if (!NX.state) NX.state = NX.blankState();
+          NX.state.owner.email = NX.state.owner.email || email;
+          NX.state.owner.uid = uid;
+        }
+        NX.state.owner.lastLogin = NX.now();
+        NX.save();
+        return NX.cloud.flush();
+      });
+    }).then(function () {
+      NX.recalcAll();
+      NX.cloud.watch(NX.state.owner.uid, function () { NX.go(NX.ui.screen); NX.toast('تم تحديث البيانات من جهاز آخر', 'ok'); });
       NX.startApp();
-      NX.toast('تم إنشاء الشركة', 'ok');
+    }).catch(function (e) {
+      NX.showAuth('login', NX.cloud.errorText(e));
+    });
+  };
+  document.getElementById('loginGo').addEventListener('click', go);
+  document.getElementById('loginPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  document.getElementById('loginEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  document.getElementById('toSetup').addEventListener('click', function (e) { e.preventDefault(); NX.showAuth('setup'); });
+  document.getElementById('forgotLink').addEventListener('click', function (e) {
+    e.preventDefault();
+    const email = (document.getElementById('loginEmail').value || '').trim();
+    if (!email) { NX.showAuth('login', 'اكتب بريد الشركة أولاً ثم اضغط «نسيت كلمة السر»'); return; }
+    NX.cloud.auth.sendPasswordResetEmail(email).then(function () {
+      NX.showAuth('login', 'أرسلنا رابط إعادة تعيين كلمة السر إلى ' + email);
+    }).catch(function (er) {
+      NX.showAuth('login', NX.cloud.errorText(er));
     });
   });
+  const lg = document.getElementById('localGo');
+  if (lg) lg.addEventListener('click', function (e) { e.preventDefault(); NX.startApp(); });
 };
 
 NX.act.changePass = function () {
   NX.modal({
-    title: 'تغيير رمز الدخول',
-    body: '<div class="form"><div class="field"><label>الرمز الحالي</label><input id="cpOld" type="password" inputmode="numeric"></div>' +
-      '<div class="field"><label>الرمز الجديد</label><input id="cpNew" type="password" inputmode="numeric"></div>' +
-      '<div class="field"><label>تأكيد الرمز الجديد</label><input id="cpNew2" type="password" inputmode="numeric"></div></div>',
+    title: 'تغيير كلمة السر',
+    body: '<div class="form"><div class="field"><label>كلمة السر الحالية</label><input id="cpOld" type="password" autocomplete="current-password"></div>' +
+      '<div class="field"><label>كلمة السر الجديدة</label><input id="cpNew" type="password" autocomplete="new-password" placeholder="6 أحرف على الأقل"></div>' +
+      '<div class="field"><label>تأكيد كلمة السر الجديدة</label><input id="cpNew2" type="password" autocomplete="new-password"></div>' +
+      '<div class="auth-desc" style="margin-top:8px">كلمة السر هذه هي مفتاح حساب الشركة على كل الأجهزة.</div></div>',
     footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="cpGo" type="button">حفظ</button>',
     onMount: function (w) {
       w.querySelector('#cpGo').addEventListener('click', function () {
-        const oldP = w.querySelector('#cpOld').value.trim();
-        const n1 = w.querySelector('#cpNew').value.trim();
-        const n2 = w.querySelector('#cpNew2').value.trim();
-        if (n1.length < 4) { NX.toast('الرمز الجديد قصير', 'err'); return; }
-        if (n1 !== n2) { NX.toast('الرمزان غير متطابقين', 'err'); return; }
-        NX.hashPass(oldP, NX.state.owner.passcodeSalt || '').then(function (h) {
-          if (h !== NX.state.owner.passcodeHash) { NX.toast('الرمز الحالي غير صحيح', 'err'); return; }
-          const salt = NX.makeSalt();
-          NX.hashPass(n1, salt).then(function (nh) {
-            NX.state.owner.passcodeSalt = salt;
-            NX.state.owner.passcodeHash = nh;
-            NX.log('غيّر رمز الدخول', 'owner', 'OWNER', '');
-            NX.save(); NX.closeModal(); NX.toast('تم تغيير الرمز', 'ok');
-          });
-        });
+        const oldP = w.querySelector('#cpOld').value || '';
+        const n1 = w.querySelector('#cpNew').value || '';
+        const n2 = w.querySelector('#cpNew2').value || '';
+        if (n1.length < 6) { NX.toast('كلمة السر الجديدة قصيرة — 6 أحرف على الأقل', 'err'); return; }
+        if (n1 !== n2) { NX.toast('كلمتا السر غير متطابقتين', 'err'); return; }
+        const user = NX.cloud && NX.cloud.auth && NX.cloud.auth.currentUser;
+        if (!user) { NX.toast('غير متصل بحساب الشركة', 'err'); return; }
+        const cred = firebase.auth.EmailAuthProvider.credential(user.email, oldP);
+        user.reauthenticateWithCredential(cred).then(function () {
+          return user.updatePassword(n1);
+        }).then(function () {
+          NX.log('غيّر كلمة سر الشركة', 'owner', 'OWNER', '');
+          NX.save(); NX.closeModal(); NX.toast('تم تغيير كلمة السر', 'ok');
+        }).catch(function (e) { NX.toast(NX.cloud.errorText(e), 'err'); });
       });
     }
   });
@@ -161,6 +203,8 @@ NX.act.changePass = function () {
 NX.startApp = function () {
   document.getElementById('authGate').hidden = true;
   document.getElementById('app').hidden = false;
+  if (NX.cloud && NX.cloud.updateBadge) NX.cloud.updateBadge();
+  if (NX.cloud && NX.cloud.loadReport && NX.state.owner && NX.state.owner.uid) NX.cloud.loadReport(NX.state.owner.uid);
   NX.renderNav();
   NX.refreshBell();
   NX.updateStorageLine();
@@ -351,10 +395,12 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
   document.getElementById('btnLock').addEventListener('click', function () {
-    NX.save();
-    document.getElementById('app').hidden = true;
-    document.getElementById('authGate').hidden = false;
-    NX.showAuth('login');
+    NX.cloud.flush();
+    NX.cloud.stopWatch();
+    NX.cloud.signOut().then(function () {
+      document.getElementById('app').hidden = true;
+      NX.showAuth('login');
+    });
   });
   document.getElementById('btnExportQuick').addEventListener('click', function () { NX.act.exportJson(); });
 
@@ -363,6 +409,34 @@ document.addEventListener('DOMContentLoaded', function () {
     if (NX.SCREENS[h] && h !== NX.ui.screen) NX.go(h);
   });
 
-  if (NX.state.owner.passcodeHash) NX.showAuth('login');
-  else NX.showAuth('setup');
+  NX.cloud.init();
+  NX.cloud.onAuth(function (user) {
+    if (!user) {
+      NX.cloud.user = null;
+      NX.cloud.stopWatch();
+      NX.showAuth('login');
+      return;
+    }
+    NX.cloud.user = user;
+    NX.showAuth('loading');
+    NX.cloud.pull(user.uid).then(function (remote) {
+      if (remote) NX.state = NX.migrate(remote);
+      else {
+        NX.state.owner.email = NX.state.owner.email || user.email || '';
+        NX.state.owner.uid = user.uid;
+        NX.state.owner.lastLogin = NX.now();
+        NX.save();
+        return NX.cloud.flush();
+      }
+    }).then(function () {
+      NX.recalcAll();
+      NX.cloud.watch(NX.state.owner.uid, function () {
+        NX.go(NX.ui.screen);
+        NX.toast('تم تحديث البيانات من جهاز آخر', 'ok');
+      });
+      NX.startApp();
+    }).catch(function (e) {
+      NX.showAuth('login', NX.cloud.errorText(e));
+    });
+  });
 });
