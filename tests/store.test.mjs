@@ -763,8 +763,27 @@ async function test22() {
     'ok=' + (third && third.ok) + ' status=' + after.status);
 }
 
+/* ============================================================
+   23) كتابة سبقتها كتابة من نفس الجهاز ليست تعارضًا
+   ============================================================ */
+async function test23() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-23');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [{ id: 'TSK-0001', title: 'أول' }] });
+  const dev = A.store.device();
+  /* السيرفر يحمل نسخة كتبها نفس الجهاز بعد نسختنا المعروفة */
+  await db.seed('tasks', 'TSK-0001', { id: 'TSK-0001', title: 'أول', _rev: 2, _updAt: '2026-01-02T00:00:00.000Z', _by: dev, _lastOp: 'op-same-dev' });
+  A.store._synced = { meta: clone(meta), cols: {} };
+  A.state.tasks[0].title = 'ثاني';
+  await A.__flushAll();
+  const server = db.get('tasks', 'TSK-0001');
+  check('23. نفس الجهاز: لا تعارض وتُكتب النسخة الأحدث',
+    A.store.conflicts.length === 0 && server.title === 'ثاني' && server._rev === 3,
+    'conflicts=' + A.store.conflicts.length + ' title=' + server.title + ' rev=' + server._rev);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
@@ -772,7 +791,7 @@ if (REAL) {
   REAL_DB = new RealFirestore(user.idToken, user.uid);
   REAL_DB.__uid = user.uid;
   console.log('Firestore حقيقي — حساب اختبار مؤقت: ' + user.email + ' (' + user.uid + ')');
-  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
+  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
   globalThis.__REAL_USER = user;
 }
 const chosen = only ? tests.filter((t, i) => only.includes(i + 1)) : tests;

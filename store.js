@@ -1,8 +1,8 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.0
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.1
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
-   ضمانات هذه الطبقة (1.9.0 — سلامة البيانات):
+   ضمانات هذه الطبقة (1.9.1 — سلامة البيانات):
    - كل كتابة تمرّ في معاملة Firestore: قراءة النسخة الحالية ثم كتابة
      مشروطة. لا توجد قراءة ثم set() منفصلة. المراجعة (_rev) هي الشرط.
    - معرّف عملية ثابت (_opId) لكل تغيير: إعادة المحاولة بعد مهلة لا تُطبّق
@@ -398,6 +398,18 @@ NX.store.decide = function (op, server, now, by) {
   /* هذه العملية نفسها طبّقت سابقًا (إعادة محاولة بعد مهلة) */
   if (server && server._lastOp && server._lastOp === op.opId) {
     return { action: 'already', key: key, server: NX.store.clean(server) };
+  }
+
+  /* كتابة سبقتها كتابة من نفس الجهاز ليست تعارضًا: لا يمكن أن تُفقد بيانات جهاز آخر.
+     (يحدث في أول تشغيل حين يُكتب المستند مرتين في نفس الثانية.) */
+  if (server && server._by && server._by === by) {
+    if (op.type === 'delete') return { action: 'delete', key: key };
+    const data = NX.store.clean(op.data);
+    data._rev = serverRev + 1;
+    data._updAt = now;
+    data._by = by;
+    data._lastOp = op.opId;
+    return { action: 'write', key: key, data: data };
   }
 
   /* مستند الإعدادات فقط: فروق حقول حساب المالك (uid/lastLogin/createdAt) تُدمج
