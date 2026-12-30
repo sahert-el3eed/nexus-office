@@ -263,7 +263,7 @@ async function main() {
     const rep = buildReport(state, now);
     const date = dayKey(now);
     const text = reportText(rep, now);
-    const title = 'تقرير NEXUS OFFICE — ' + fmt(now);
+    const title = 'تقرير NEXUS OFFICE — ' + fmt(now) + (rep.email ? ' — ' + rep.email : '');
     await writeLog(token, c.uid, date, {
       date,
       generatedAt: now.toISOString(),
