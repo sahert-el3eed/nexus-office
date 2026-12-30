@@ -743,12 +743,7 @@ NX.store.decide = function (op, server, now, by) {
 
   /* كتابة محتواها مطابق لما في السيرفر ليست تعارضًا ولا تُكتب مرة أخرى */
   if (server && op.type !== 'delete') {
-    const strip = function (x) {
-      const o = NX.store.clean(x || {});
-      ['_rev', '_updAt', '_by', '_lastOp'].forEach(function (k) { delete o[k]; });
-      return o;
-    };
-    if (NX.store.same(strip(op.data), strip(server))) {
+    if (NX.store.same(NX.store.substantive(op.data), NX.store.substantive(server))) {
       return { action: 'already', key: key, server: NX.store.clean(server) };
     }
   }
@@ -1150,6 +1145,15 @@ NX.store.drainRemote = function () {
 };
 
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
+/* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
+   مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
+NX.store.VOLATILE = ['_rev', '_updAt', '_by', '_lastOp', 'updatedAt'];
+NX.store.substantive = function (x) {
+  const o = NX.store.clean(x || {});
+  NX.store.VOLATILE.forEach(function (k) { delete o[k]; });
+  return o;
+};
+
 NX.store.applyRemote = function (col, id, data) {
   if (!NX.state) return;
   const key = col + '/' + id;
@@ -1164,8 +1168,10 @@ NX.store.applyRemote = function (col, id, data) {
   const si = syncedList.findIndex(function (it, n) { return NX.store.itemId(it, n) === id; });
   const base = si >= 0 ? syncedList[si] : null;
 
-  const dirty = local && !NX.store.same(local, base);
-  const remoteMoved = !NX.store.same(incoming, base);
+  /* المقارنة على المحتوى وحده: ختم updatedAt يتغيّر محليًا بلا تعديل حقيقي،
+     ومقارنته تجعل كل إعادة حساب تعارضًا وهميًا. */
+  const dirty = local && !NX.store.same(NX.store.substantive(local), NX.store.substantive(base));
+  const remoteMoved = !NX.store.same(NX.store.substantive(incoming), NX.store.substantive(base));
   const traceDecision = function (decision, extra) {
     NX.store.trace('remote', Object.assign({
       key: key, decision: decision, device: NX.store.device(),
