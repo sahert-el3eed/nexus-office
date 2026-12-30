@@ -120,14 +120,12 @@ NX.showAuth = function (mode, err) {
               NX.store._snap = NX.store.snapshot(NX.state);
             });
           }
-          if (!r.seeded) {
-            /* الشركة مهيّأة سابقًا على جهاز آخر: نتبنّى بيانات السحابة ولا نكتب حالتنا الفارغة */
-            return NX.store.load(uid).then(function (assembled) {
-              NX.state = NX.migrate(assembled || NX.state);
-              NX.store._snap = NX.store.snapshot(NX.state);
-            });
-          }
-          NX.store._snap = NX.store.snapshot(NX.state);
+          /* بعد التهيئة (سواء زرعناها أو وجدناها جاهزة) نتبنّى بيانات السحابة كما هي،
+             فحالة الذاكرة قبل التهيئة لا تحمل أختام النسخ ولا تصلح أساسًا للمزامنة. */
+          return NX.store.load(uid).then(function (assembled) {
+            NX.state = NX.migrate(assembled || NX.state);
+            NX.store._snap = NX.store.snapshot(NX.state);
+          });
           NX.store.status = 'synced';
           NX.store.clearPending();
           NX.store.updateUi();
@@ -193,14 +191,12 @@ NX.showAuth = function (mode, err) {
               NX.store._snap = NX.store.snapshot(NX.state);
             });
           }
-          if (!r.seeded) {
-            /* الشركة مهيّأة سابقًا على جهاز آخر: نتبنّى بيانات السحابة ولا نكتب حالتنا الفارغة */
-            return NX.store.load(uid).then(function (assembled) {
-              NX.state = NX.migrate(assembled || NX.state);
-              NX.store._snap = NX.store.snapshot(NX.state);
-            });
-          }
-          NX.store._snap = NX.store.snapshot(NX.state);
+          /* بعد التهيئة (سواء زرعناها أو وجدناها جاهزة) نتبنّى بيانات السحابة كما هي،
+             فحالة الذاكرة قبل التهيئة لا تحمل أختام النسخ ولا تصلح أساسًا للمزامنة. */
+          return NX.store.load(uid).then(function (assembled) {
+            NX.state = NX.migrate(assembled || NX.state);
+            NX.store._snap = NX.store.snapshot(NX.state);
+          });
           NX.store.status = 'synced';
           NX.store.clearPending();
           NX.store.updateUi();
