@@ -1,8 +1,8 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.6
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.7
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
-   ضمانات هذه الطبقة (1.9.6 — سلامة البيانات):
+   ضمانات هذه الطبقة (1.9.7 — سلامة البيانات):
    - كل كتابة تمرّ في معاملة Firestore: قراءة النسخة الحالية ثم كتابة
      مشروطة. لا توجد قراءة ثم set() منفصلة. المراجعة (_rev) هي الشرط.
    - معرّف عملية ثابت (_opId) لكل تغيير: إعادة المحاولة بعد مهلة لا تُطبّق
@@ -97,6 +97,18 @@ NX.store.freeze = function (x) {
     return o;
   };
   return deep(c);
+};
+
+/* ---------- تتبّع تشخيصي (مُعطَّل افتراضيًا) ---------- */
+NX.store.TRACE = [];
+NX.store.trace = function (type, data) {
+  if (typeof window === 'undefined' || !window.__NX_TRACE) return;
+  if (NX.store.TRACE.length > 3000) NX.store.TRACE.shift();
+  NX.store.TRACE.push(Object.assign({ t: Date.now(), type: type }, data || {}));
+};
+NX.store.traceDump = function (filter) {
+  const rows = filter ? NX.store.TRACE.filter(function (e) { return filter.indexOf(e.type) >= 0; }) : NX.store.TRACE;
+  return rows;
 };
 
 NX.store.itemId = function (item, i) {
@@ -806,6 +818,11 @@ NX.store.commit = function (ops) {
       const out = { written: {}, deleted: {}, conflicts: [], keys: [] };
       rows.forEach(function (row) {
         const d = NX.store.decide(row.op, row.exists ? row.data : null, now, by);
+        NX.store.trace('decide', {
+          key: d.key, action: d.action, by: by, opId: row.op.opId,
+          serverBy: row.data && row.data._by, serverRev: (row.data && row.data._rev) || 0,
+          knownRev: (row.op.base && row.op.base._rev) || 0
+        });
         if (d.action === 'write') {
           tx.set(docRef(row.op), d.data);
           out.written[d.key] = d.data;
@@ -891,6 +908,7 @@ NX.store.applyResults = function (res) {
     const i = list.findIndex(function (it, n) { return NX.store.itemId(it, n) === id; });
     if (i >= 0) list[i] = NX.store.clean(written[key]); else list.push(NX.store.clean(written[key]));
     NX.store.stampLive(col, id, written[key]);
+    NX.store.trace('written', { key: key, by: written[key] && written[key]._by, rev: written[key] && written[key]._rev });
   });
 
   Object.keys(deleted).forEach(function (key) {
@@ -910,6 +928,7 @@ NX.store.applyResults = function (res) {
       if (i >= 0) list[i] = NX.store.clean(cnf.remote); else list.push(NX.store.clean(cnf.remote));
     }
     NX.store.addConflictLocal(cnf);
+    NX.store.trace('conflict-created', { key: cnf.col + '/' + cnf.itemId, kind: cnf.kind, localBy: cnf.localDevice, remoteBy: cnf.remoteDevice, source: 'commit' });
   });
 
   NX.store._synced = next;
@@ -1123,11 +1142,20 @@ NX.store.applyRemote = function (col, id, data) {
 
   const dirty = local && !NX.store.same(local, base);
   const remoteMoved = !NX.store.same(incoming, base);
+  const traceDecision = function (decision, extra) {
+    NX.store.trace('remote', Object.assign({
+      key: key, decision: decision, device: NX.store.device(),
+      incomingBy: incoming && incoming._by, localBy: local && local._by,
+      baseBy: base && base._by, dirty: !!dirty, remoteMoved: !!remoteMoved,
+      incomingRev: incoming && incoming._rev, baseRev: base && base._rev
+    }, extra || {}));
+  };
 
   /* حدث من كتابة هذا الجهاز نفسه: نُقدّم الأساس فقط ونُبقي تعديلنا معلّقًا */
   if (dirty && incoming && incoming._by && incoming._by === NX.store.device()) {
     if (si >= 0) syncedList[si] = NX.store.clean(incoming); else syncedList.push(NX.store.clean(incoming));
     NX.store.lastSync = NX.now();
+    traceDecision('own-write-advance-base');
     return;
   }
 
@@ -1155,6 +1183,7 @@ NX.store.applyRemote = function (col, id, data) {
     if (si >= 0) { if (incoming === null) syncedList.splice(si, 1); else syncedList[si] = NX.store.clean(incoming); }
     else if (incoming !== null) syncedList.push(NX.store.clean(incoming));
     NX.store.clearOps([key]);
+    traceDecision('conflict', { kind: cnf.kind });
     NX.store.saveConflict(cnf);
     NX.store.notifyConflict([cnf]);
     NX.store.lastSync = NX.now();
@@ -1167,6 +1196,7 @@ NX.store.applyRemote = function (col, id, data) {
   else if (incoming !== null) syncedList.push(NX.store.clean(incoming));
   NX.store._applyingRemote = false;
   NX.store.lastSync = NX.now();
+  traceDecision('applied');
 };
 
 NX.store.applyRemoteMeta = function (incoming, key) {
