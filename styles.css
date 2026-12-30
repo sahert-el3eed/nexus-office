@@ -377,6 +377,14 @@ p{margin:0 0 8px}
   .tbl-cards tbody td.t-title::before{content:none}
   .tbl-cards tbody td.t-id{font-size:10.5px;color:#9aa6b8;padding-bottom:6px;letter-spacing:.3px}
   .tbl-cards tbody td.t-id::before{content:none}
+  html,body{overflow-x:hidden}
+  .modal-back{padding:10px}
+  .modal{width:100%;max-width:100%;max-height:92vh;border-radius:14px}
+  .modal-head{padding:12px 14px}
+  .modal-head h3{font-size:13.5px;line-height:1.45;word-break:break-word}
+  .modal-body{padding:14px;overflow-x:hidden}
+  .ai-mark{font-size:11px;padding:6px 9px}
+  .ai-mark span{word-break:break-word}
 }
 
 @media print{.sidebar,.topbar,.drawer{display:none}.app{grid-template-columns:1fr}}

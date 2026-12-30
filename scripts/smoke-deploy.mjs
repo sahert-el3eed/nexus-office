@@ -29,7 +29,10 @@ const hasSubstantive = /NX\.store\.substantive\s*=/.test(storeBody);
 /* نصوص إصدار أخرى كانت تتخلّف: تعليق رأس store.js ورأس README */
 const storeHeader = (storeBody.match(/—\s*([0-9]+\.[0-9]+\.[0-9]+)\s*\n/) || [])[1] || null;
 let readmeVer = null;
-try { readmeVer = ((await text('README.md')).body.match(/1\.([0-9]+\.[0-9]+\.[0-9]+)/) || [])[0] || null; } catch (e) { readmeVer = '(تعذّرت القراءة)'; }
+try {
+  const r = await fetch('https://raw.githubusercontent.com/sahert-el3eed/nexus-office/main/README.md?cb=' + bust(), { cache: 'no-store' });
+  readmeVer = r.ok ? (((await r.text()).match(/1\.[0-9]+\.[0-9]+/) || [])[0] || null) : null;
+} catch (e) { readmeVer = null; }
 
 const missing = [];
 for (const a of assets) {
