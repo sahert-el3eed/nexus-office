@@ -372,6 +372,30 @@ NX.store.waitForInit = function (uid, timeoutMs) {
   return poll();
 };
 
+/* تهيئة واحدة مشتركة: مسار الدخول ومسار تغيّر حالة الحساب قد يطلبان التهيئة
+   في اللحظة نفسها. وعد واحد لكل حساب يمنع زرعًا مزدوجًا من الجهاز نفسه. */
+NX.store._ensuring = {};
+NX.store.ensureCompany = function (uid, state) {
+  if (NX.store._ensuring[uid]) return NX.store._ensuring[uid];
+  const p = NX.store.initCompany(uid, state).then(function (r) {
+    if (r.state === 'ready') return NX.store.load(uid);
+    return NX.store.waitForInit(uid, 30000).then(function (w) {
+      if (w.state !== 'ready') {
+        throw Object.assign(new Error('جهاز آخر يُنشئ الشركة الآن — أعد المحاولة بعد لحظات'), { code: 'init-busy' });
+      }
+      return NX.store.load(uid);
+    });
+  });
+  NX.store._ensuring[uid] = p.then(function (v) {
+    delete NX.store._ensuring[uid];
+    return v;
+  }, function (e) {
+    delete NX.store._ensuring[uid];
+    throw e;
+  });
+  return NX.store._ensuring[uid];
+};
+
 /* ============================================================
    الترحيل الآمن: حالة صريحة + استئناف من المؤشر + تحقق قبل المسح
    حالة في companies/{uid}/data/migration:

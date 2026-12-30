@@ -110,25 +110,11 @@ NX.showAuth = function (mode, err) {
         NX.log('أنشأ حساب الشركة', 'owner', 'OWNER', email);
         /* بروتوكول التهيئة: استئجار داخل معاملة، زرع، تحقق، ثم ready.
            لا كتابة قبل الاستئجار، وجهاز آخر يرى initializing ينتظر ولا يزرع. */
-        return NX.store.initCompany(uid, NX.state).then(function (r) {
-          if (r.state === 'busy') {
-            return NX.store.waitForInit(uid, 30000).then(function (w) {
-              if (w.state !== 'ready') throw Object.assign(new Error('جهاز آخر يُنشئ الشركة الآن — أعد المحاولة بعد لحظات'), { code: 'init-busy' });
-              return NX.store.load(uid);
-            }).then(function (assembled) {
-              NX.state = NX.migrate(assembled || NX.state);
-              NX.store._snap = NX.store.snapshot(NX.state);
-            });
-          }
-          /* بعد التهيئة (سواء زرعناها أو وجدناها جاهزة) نتبنّى بيانات السحابة كما هي،
+        return NX.store.ensureCompany(uid, NX.state).then(function (assembled) {
+          /* بعد التهيئة (سواء زرعناها أو انتظرنا جهازًا آخر) نتبنّى بيانات السحابة كما هي،
              فحالة الذاكرة قبل التهيئة لا تحمل أختام النسخ ولا تصلح أساسًا للمزامنة. */
-          return NX.store.load(uid).then(function (assembled) {
-            NX.state = NX.migrate(assembled || NX.state);
-            NX.store._snap = NX.store.snapshot(NX.state);
-          });
-          NX.store.status = 'synced';
-          NX.store.clearPending();
-          NX.store.updateUi();
+          NX.state = NX.migrate(assembled || NX.state);
+          NX.store._snap = NX.store.snapshot(NX.state);
         });
       }).then(function () {
         NX.recalcAll();
@@ -181,25 +167,11 @@ NX.showAuth = function (mode, err) {
         NX.state.owner.email = NX.state.owner.email || email;
         NX.state.owner.uid = uid;
         NX.state.owner.lastLogin = NX.now();
-        return NX.store.initCompany(uid, NX.state).then(function (r) {
-          if (r.state === 'busy') {
-            return NX.store.waitForInit(uid, 30000).then(function (w) {
-              if (w.state !== 'ready') throw Object.assign(new Error('جهاز آخر يُنشئ الشركة الآن — أعد المحاولة بعد لحظات'), { code: 'init-busy' });
-              return NX.store.load(uid);
-            }).then(function (assembled) {
-              NX.state = NX.migrate(assembled || NX.state);
-              NX.store._snap = NX.store.snapshot(NX.state);
-            });
-          }
-          /* بعد التهيئة (سواء زرعناها أو وجدناها جاهزة) نتبنّى بيانات السحابة كما هي،
+        return NX.store.ensureCompany(uid, NX.state).then(function (assembled) {
+          /* بعد التهيئة (سواء زرعناها أو انتظرنا جهازًا آخر) نتبنّى بيانات السحابة كما هي،
              فحالة الذاكرة قبل التهيئة لا تحمل أختام النسخ ولا تصلح أساسًا للمزامنة. */
-          return NX.store.load(uid).then(function (assembled) {
-            NX.state = NX.migrate(assembled || NX.state);
-            NX.store._snap = NX.store.snapshot(NX.state);
-          });
-          NX.store.status = 'synced';
-          NX.store.clearPending();
-          NX.store.updateUi();
+          NX.state = NX.migrate(assembled || NX.state);
+          NX.store._snap = NX.store.snapshot(NX.state);
         });
       });
     }).then(function () {
@@ -501,13 +473,22 @@ document.addEventListener('DOMContentLoaded', function () {
         NX.state.owner.lastLogin = NX.now();
         NX.save();
       } else {
+        /* لا شركة في السحابة: نفس بروتوكول التهيئة، بلا أي كتابة قبل الاستئجار.
+           كان هذا المسار يكتب الحالة الافتراضية بأساس فارغ فور تغيّر حالة الحساب،
+           فيتسابق مع جهاز آخر ويرفع مستندات مكرّرة بمراجعة 0 = تعارض وهمي. */
         if (!NX.state || !NX.state.owner || !NX.state.owner.name) NX.state = NX.blankState();
         NX.state.owner.email = NX.state.owner.email || user.email || '';
         NX.state.owner.uid = user.uid;
         NX.state.owner.lastLogin = NX.now();
-        NX.store._snap = { meta: {}, cols: {} };
-        NX.save();
-        NX.store.flush();
+        return NX.store.ensureCompany(user.uid, NX.state).then(function (assembled) {
+          NX.state = NX.migrate(assembled || NX.state);
+          NX.store._snap = NX.store.snapshot(NX.state);
+          NX.recalcAll();
+          NX.store.watch(NX.storeRemoteChange);
+          NX.startApp();
+        }).catch(function (e) {
+          NX.showAuth('login', NX.cloud.errorText(e));
+        });
       }
       NX.recalcAll();
       NX.store.watch(NX.storeRemoteChange);
