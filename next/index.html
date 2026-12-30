@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NEXUS OFFICE — نظام إدارة الشركة</title>
+<meta name="description" content="NEXUS OFFICE — منصة إدارة شركة إبداعية: المدير الإداري، الموظفون، المهام، المشاريع، الخبرة والترقيات، الموارد البشرية، تقييم الأفكار، وذكاء الشركة.">
+<link rel="stylesheet" href="styles.css?v=1.7.0">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230f1e3d'/><path d='M18 46V18l28 28V18' stroke='%236aa8f7' stroke-width='6' fill='none' stroke-linejoin='round'/></svg>">
+</head>
+<body>
+
+<!-- ============ بوابة الدخول ============ -->
+<div id="authGate" class="auth-gate">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="logo-mark">N</div>
+      <div>
+        <div class="brand-name">NEXUS OFFICE</div>
+        <div class="brand-sub">Think. Create. Execute. Evolve.</div>
+      </div>
+    </div>
+    <div id="authBody"></div>
+    <div class="auth-foot">بيانات الشركة محفوظة في حسابك السحابي وتظهر على كل أجهزتك. الإصدار 1.7.0</div>
+  </div>
+</div>
+
+<!-- ============ التطبيق ============ -->
+<div id="app" class="app" hidden>
+  <aside class="sidebar" id="sidebar">
+    <div class="side-brand">
+      <div class="logo-mark sm">N</div>
+      <div>
+        <div class="brand-name sm">NEXUS OFFICE</div>
+        <div class="brand-sub xs">شركة إنتاج إبداعي</div>
+      </div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-foot">
+      <div class="storage-line" id="storageLine">—</div>
+      <div class="build-line" id="buildLine">الإصدار 1.7.0 · 30 ديسمبر 2026</div>
+      <button class="side-link" id="btnExportQuick" type="button">تصدير نسخة JSON</button>
+    </div>
+  </aside>
+
+  <div class="main-wrap">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="btnMenu" type="button" aria-label="القائمة"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="crumb" id="crumb">لوحة التحكم</div>
+      <button class="icon-btn search-btn" id="btnSearch" type="button" aria-label="بحث"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.5 15.5l4.2 4.2"/></svg></button>
+      <div class="top-search">
+        <input id="globalSearch" type="search" placeholder="بحث سريع: مهمة، موظف، فكرة، معرفة…" autocomplete="off">
+        <div id="searchResults" class="search-results" hidden></div>
+      </div>
+      <div class="role-switch" title="من يقوم بالإجراء الآن">
+        <button class="role-btn active" data-role="owner" type="button">المالك</button>
+        <button class="role-btn" data-role="director" type="button">المدير</button>
+      </div>
+      <button class="icon-btn bell" id="btnBell" type="button" aria-label="التنبيهات"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 9.5a6 6 0 10-12 0c0 4.2-1.6 5.6-1.6 5.6h15.2S18 13.7 18 9.5z"/><path d="M10 18.6a2.2 2.2 0 004 0"/></svg><span class="badge" id="bellCount" hidden>0</span></button>
+      <button class="icon-btn" id="btnLock" type="button" aria-label="قفل"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="4.5" y="10.5" width="15" height="10" rx="2.2"/><path d="M8 10.5V8a4 4 0 018 0v2.5"/></svg></button>
+    </header>
+
+    <main id="view" class="view" tabindex="-1"></main>
+  </div>
+</div>
+
+<div id="navBackdrop" class="nav-backdrop" hidden></div>
+
+<div id="drawer" class="drawer" hidden>
+  <div class="drawer-head">
+    <strong>التنبيهات</strong>
+    <button class="icon-btn" id="btnCloseDrawer" type="button" aria-label="إغلاق"><svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div id="drawerBody" class="drawer-body"></div>
+</div>
+
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-root"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="data.js?v=1.7.0"></script>
+<script src="cloud.js?v=1.7.0"></script>
+<script src="store.js?v=1.7.0"></script>
+<script src="core.js?v=1.7.0"></script>
+<script src="screens-a.js?v=1.7.0"></script>
+<script src="screens-b.js?v=1.7.0"></script>
+<script src="screens-c.js?v=1.7.0"></script>
+<script src="screens-d.js?v=1.7.0"></script>
+<script src="screens-e.js?v=1.7.0"></script>
+<script src="screens-f.js?v=1.7.0"></script>
+<script src="screens-g.js?v=1.7.0"></script>
+<script src="actions-a.js?v=1.7.0"></script>
+<script src="actions-b.js?v=1.7.0"></script>
+<script src="app.js?v=1.7.0"></script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}
+</script>
+<script type="module" src="hq3d.js?v=1.7.0"></script>
+</body>
+</html>
