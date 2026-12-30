@@ -26,6 +26,10 @@ const storeBody = (await text('store.js')).body;
 const build = (dataBody.match(/NX\.BUILD\s*=\s*'([^']+)'/) || [])[1] || null;
 const storeVer = (storeBody.match(/NX\.store\.VERSION\s*=\s*'([^']+)'/) || [])[1] || null;
 const hasSubstantive = /NX\.store\.substantive\s*=/.test(storeBody);
+/* نصوص إصدار أخرى كانت تتخلّف: تعليق رأس store.js ورأس README */
+const storeHeader = (storeBody.match(/—\s*([0-9]+\.[0-9]+\.[0-9]+)\s*\n/) || [])[1] || null;
+let readmeVer = null;
+try { readmeVer = ((await text('README.md')).body.match(/1\.([0-9]+\.[0-9]+\.[0-9]+)/) || [])[0] || null; } catch (e) { readmeVer = '(تعذّرت القراءة)'; }
 
 const missing = [];
 for (const a of assets) {
@@ -38,7 +42,9 @@ const rows = [
   ['سلاسل استعلام الأصول', qsSet.join(' , ') || '(لا شيء)'],
   ['الختم الظاهر في الصفحة', stamps.join(' , ') || '(لا شيء)'],
   ['data.js NX.BUILD', build || '(غير موجود)'],
-  ['store.js NX.store.VERSION', storeVer || '(غير موجود)']
+  ['store.js NX.store.VERSION', storeVer || '(غير موجود)'],
+  ['رأس store.js', storeHeader || '(غير موجود)'],
+  ['رأس README.md', readmeVer || '(غير موجود)']
 ];
 console.log('smoke-deploy — ' + base);
 rows.forEach(([k, v]) => console.log('  ' + k.padEnd(26) + ': ' + v));
@@ -50,7 +56,7 @@ if (qsSet.length !== 1) problems.push('سلاسل الاستعلام غير مت
 if (stamps.length !== 1) problems.push('الختم الظاهر غير متساوٍ: ' + stamps.join(' , '));
 if (!build) problems.push('NX.BUILD غير موجود في data.js');
 if (!storeVer) problems.push('NX.store.VERSION غير موجود في store.js');
-const vals = new Set([...qsSet, ...stamps, build, storeVer].filter(Boolean));
+const vals = new Set([...qsSet, ...stamps, build, storeVer, storeHeader, readmeVer].filter(Boolean));
 if (vals.size !== 1) problems.push('القيم مختلفة: ' + [...vals].join(' , '));
 if (!hasSubstantive) problems.push('store.js المنشور لا يحتوي الكود الحالي');
 if (missing.length) problems.push('أصول مفقودة: ' + missing.join(', '));

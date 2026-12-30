@@ -371,11 +371,11 @@ p{margin:0 0 8px}
   .tbl-cards thead{display:none}
   .tbl-cards tbody{display:block}
   .tbl-cards tbody tr{display:block;border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin:0 10px 9px;background:#fff}
-  .tbl-cards tbody td{display:flex;align-items:center;justify-content:space-between;gap:10px;border:0;padding:2px 0;white-space:normal;text-align:start}
-  .tbl-cards tbody td::before{content:attr(data-l);font-size:10.5px;color:#8b98ad;flex:0 0 auto}
-  .tbl-cards tbody td.t-title{font-size:14.5px;font-weight:700;color:var(--navy);padding:0 0 7px;display:block}
+  .tbl-cards tbody td{display:block;border:0;padding:0 0 7px;white-space:normal;text-align:start}
+  .tbl-cards tbody td::before{content:attr(data-l);display:block;font-size:10.5px;color:#8b98ad;line-height:1.5;margin-bottom:1px}
+  .tbl-cards tbody td.t-title{font-size:14.5px;font-weight:700;color:var(--navy);padding:0 0 8px;line-height:1.5}
   .tbl-cards tbody td.t-title::before{content:none}
-  .tbl-cards tbody td.t-id{font-size:10.5px;color:#9aa6b8;justify-content:flex-start}
+  .tbl-cards tbody td.t-id{font-size:10.5px;color:#9aa6b8;padding-bottom:6px;letter-spacing:.3px}
   .tbl-cards tbody td.t-id::before{content:none}
 }
 
