@@ -1,0 +1,467 @@
+/* ============================================================
+   NEXUS OFFICE — التشغيل: الدخول، التنقل، ربط الأحداث
+   ============================================================ */
+
+NX.NAV = [
+  { group: 'القيادة', items: [
+    ['dashboard', 'لوحة التحكم', 'grid'],
+    ['director', 'مكتب المدير', 'star'],
+    ['hq', 'المقر الافتراضي', 'building']
+  ]},
+  { group: 'العمل', items: [
+    ['employees', 'الموظفون', 'users'],
+    ['tasks', 'المهام', 'list'],
+    ['projects', 'المشاريع', 'layers'],
+    ['chat', 'الدردشة الداخلية', 'mail'],
+    ['meetings_none', '', '']
+  ]},
+  { group: 'الأداء والتطوير', items: [
+    ['xp', 'الخبرة والترقيات', 'trend'],
+    ['hr', 'الموارد البشرية', 'person'],
+    ['ideas', 'تقييم الأفكار', 'bulb'],
+    ['knowledge', 'ذكاء الشركة', 'spark']
+  ]},
+  { group: 'المتابعة', items: [
+    ['reports', 'التقارير', 'report'],
+    ['approvals', 'الموافقات', 'check'],
+    ['problems', 'المشكلات والمخاطر', 'alert'],
+    ['activity', 'سجل النشاط', 'clock']
+  ]},
+  { group: 'النظام', items: [
+    ['email', 'مركز البريد', 'mail', true],
+    ['finance', 'الإدارة المالية', 'wallet', true],
+    ['settings', 'الإعدادات', 'gear']
+  ]}
+];
+
+/* ---------------- تشفير الرمز ---------------- */
+NX.hashPass = function (pass, salt) {
+  const txt = salt + '|' + pass;
+  if (window.crypto && window.crypto.subtle && window.isSecureContext) {
+    return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)).then(function (buf) {
+      return 'sha256:' + Array.prototype.map.call(new Uint8Array(buf), function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    });
+  }
+  let h = 5381;
+  for (let i = 0; i < txt.length; i++) { h = ((h << 5) + h + txt.charCodeAt(i)) | 0; }
+  return Promise.resolve('djb2:' + (h >>> 0).toString(16));
+};
+
+NX.makeSalt = function () {
+  const a = new Uint8Array(8);
+  if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(a);
+  else for (let i = 0; i < 8; i++) a[i] = Math.floor(Math.random() * 256);
+  return Array.prototype.map.call(a, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+};
+
+/* ---------------- بوابة الدخول ---------------- */
+NX.showAuth = function (mode, err) {
+  document.getElementById('authGate').hidden = false;
+  document.getElementById('app').hidden = true;
+  const body = document.getElementById('authBody');
+  const cloudOK = NX.cloud && NX.cloud.available && NX.cloud.available();
+  const cloudNote = cloudOK ? '' : '<div class="auth-err">تعذّر تحميل مكتبة السحابة الآن. يمكنك المتابعة بنسخة هذا الجهاز.</div>';
+  const localNote = '';
+
+  if (mode === 'loading') {
+    body.innerHTML = '<div class="auth-title">NEXUS OFFICE</div>' +
+      '<div class="auth-desc">جارٍ تحميل بيانات الشركة من السحابة…</div>';
+    return;
+  }
+
+  if (mode === 'setup') {
+    body.innerHTML = '<div class="auth-title">إنشاء شركة</div>' +
+      '<div class="auth-desc">حساب شركة واحد يُستخدم على كل أجهزتك، وبيانات الشركة تُحفظ في السحابة فتظهر على أي جهاز تدخل منه.</div>' +
+      cloudNote +
+      (err ? '<div class="auth-err">' + NX.esc(err) + '</div>' : '') +
+      '<div class="form">' +
+      '<div class="field"><label>اسم المالك</label><input id="ownerName" value="' + NX.attr((NX.state.owner && NX.state.owner.name) || 'إياد ياسر') + '"></div>' +
+      '<div class="field"><label>بريد الشركة</label><input id="ownerEmail" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" dir="ltr"></div>' +
+      '<div class="field"><label>كلمة السر</label><input id="passNew" type="password" autocomplete="new-password" placeholder="6 أحرف على الأقل"></div>' +
+      '<div class="field"><label>تأكيد كلمة السر</label><input id="passNew2" type="password" autocomplete="new-password"></div>' +
+      '<button class="btn primary" id="passSet" type="button">إنشاء الشركة والدخول</button></div>' +
+      '<div class="auth-foot"><a href="#" id="toLogin">لدي حساب بالفعل</a></div>';
+    document.getElementById('toLogin').addEventListener('click', function (e) { e.preventDefault(); NX.showAuth('login'); });
+    document.getElementById('passSet').addEventListener('click', function () {
+      const name = (document.getElementById('ownerName').value || '').trim() || 'المالك';
+      const email = (document.getElementById('ownerEmail').value || '').trim();
+      const p1 = document.getElementById('passNew').value || '';
+      const p2 = document.getElementById('passNew2').value || '';
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { NX.showAuth('setup', 'اكتب بريدًا صحيحًا — عليه يصل التقرير اليومي'); return; }
+      if (p1.length < 6) { NX.showAuth('setup', 'كلمة السر قصيرة — 6 أحرف على الأقل'); return; }
+      if (p1 !== p2) { NX.showAuth('setup', 'كلمتا السر غير متطابقتين'); return; }
+      NX.showAuth('loading');
+      NX.cloud.signUp(email, p1).then(function (cred) {
+        const uid = cred.user.uid;
+        /* نُرحّل بيانات هذا الجهاز فقط إذا كانت لم تُزامَن قط (لا حساب لها).
+           بيانات جهاز ينتمي لحساب آخر لا تُنسخ إلى شركة جديدة. */
+        const localUid = NX.state && NX.state.owner && NX.state.owner.uid;
+        const keep = !localUid && NX.state && NX.state.owner && NX.state.owner.name && (NX.state.owner.passcodeHash || (NX.state.activity && NX.state.activity.length));
+        if (!keep) NX.state = NX.blankState();
+        NX.state.owner.name = name;
+        NX.state.owner.email = email;
+        NX.state.owner.uid = uid;
+        NX.state.owner.createdAt = NX.state.owner.createdAt || NX.now();
+        NX.state.owner.lastLogin = NX.now();
+        NX.state.settings.report = Object.assign({ enabled: true }, NX.state.settings.report || {}, { email: email });
+        NX.store.uid = uid;
+        NX.store.ready = true;
+        NX.store._snap = { meta: {}, cols: {} };
+        NX.log('أنشأ حساب الشركة', 'owner', 'OWNER', email);
+        NX.save();
+        return NX.store.flush();
+      }).then(function () {
+        NX.recalcAll();
+        NX.store.watch(NX.storeRemoteChange);
+        NX.startApp();
+        NX.toast('تم إنشاء الشركة وحفظها في السحابة', 'ok');
+      }).catch(function (e) {
+        NX.showAuth('setup', NX.cloud.errorText(e));
+      });
+    });
+    return;
+  }
+
+  body.innerHTML = '<div class="auth-title">الدخول إلى NEXUS OFFICE</div>' +
+    '<div class="auth-desc">بريد الشركة وكلمة السر. نفس الحساب يعمل على كل أجهزتك، وبيانات الشركة تُقرأ من السحابة.</div>' +
+    cloudNote +
+    (err ? '<div class="auth-err">' + NX.esc(err) + '</div>' : '') +
+    '<div class="form">' +
+    '<div class="field"><label>بريد الشركة</label><input id="loginEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" dir="ltr" value="' + NX.attr((NX.state.owner && NX.state.owner.email) || '') + '"></div>' +
+    '<div class="field"><label>كلمة السر</label><input id="loginPass" type="password" autocomplete="current-password"></div>' +
+    '<button class="btn primary" id="loginGo" type="button">دخول</button></div>' +
+    '<div class="auth-foot"><a href="#" id="toSetup">إنشاء شركة جديدة</a> · <a href="#" id="forgotLink">نسيت كلمة السر؟</a></div>' + localNote;
+
+  const go = function () {
+    const email = (document.getElementById('loginEmail').value || '').trim();
+    const pass = document.getElementById('loginPass').value || '';
+    if (!email || !pass) { NX.showAuth('login', 'اكتب البريد وكلمة السر'); return; }
+    NX.showAuth('loading');
+    NX.cloud.signIn(email, pass).then(function (cred) {
+      const uid = cred.user.uid;
+      return NX.store.load(uid).then(function (assembled) {
+        if (assembled && assembled.owner) {
+          NX.state = NX.migrate(assembled);
+          NX.store._snap = NX.store.snapshot(NX.state);
+          NX.state.owner.lastLogin = NX.now();
+          NX.save();
+          return null;
+        }
+        /* لا توجد شركة في السحابة لهذا الحساب: ارفع ما على هذا الجهاز فقط إن كان بلا حساب */
+        const hasLocal = NX.state && NX.state.owner && NX.state.owner.name && !NX.state.owner.uid;
+        if (!hasLocal) NX.state = NX.blankState();
+        NX.state.owner.email = NX.state.owner.email || email;
+        NX.state.owner.uid = uid;
+        NX.state.owner.lastLogin = NX.now();
+        NX.store._snap = { meta: {}, cols: {} };
+        NX.save();
+        return NX.store.flush();
+      });
+    }).then(function () {
+      NX.recalcAll();
+      NX.store.watch(NX.storeRemoteChange);
+      NX.startApp();
+    }).catch(function (e) {
+      NX.showAuth('login', NX.cloud.errorText(e));
+    });
+  };
+  document.getElementById('loginGo').addEventListener('click', go);
+  document.getElementById('loginPass').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  document.getElementById('loginEmail').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  document.getElementById('toSetup').addEventListener('click', function (e) { e.preventDefault(); NX.showAuth('setup'); });
+  document.getElementById('forgotLink').addEventListener('click', function (e) {
+    e.preventDefault();
+    const email = (document.getElementById('loginEmail').value || '').trim();
+    if (!email) { NX.showAuth('login', 'اكتب بريد الشركة أولاً ثم اضغط «نسيت كلمة السر»'); return; }
+    NX.cloud.auth.sendPasswordResetEmail(email).then(function () {
+      NX.showAuth('login', 'أرسلنا رابط إعادة تعيين كلمة السر إلى ' + email);
+    }).catch(function (er) {
+      NX.showAuth('login', NX.cloud.errorText(er));
+    });
+  });
+};
+
+NX.act.changePass = function () {
+  NX.modal({
+    title: 'تغيير كلمة السر',
+    body: '<div class="form"><div class="field"><label>كلمة السر الحالية</label><input id="cpOld" type="password" autocomplete="current-password"></div>' +
+      '<div class="field"><label>كلمة السر الجديدة</label><input id="cpNew" type="password" autocomplete="new-password" placeholder="6 أحرف على الأقل"></div>' +
+      '<div class="field"><label>تأكيد كلمة السر الجديدة</label><input id="cpNew2" type="password" autocomplete="new-password"></div>' +
+      '<div class="auth-desc" style="margin-top:8px">كلمة السر هذه هي مفتاح حساب الشركة على كل الأجهزة.</div></div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="cpGo" type="button">حفظ</button>',
+    onMount: function (w) {
+      w.querySelector('#cpGo').addEventListener('click', function () {
+        const oldP = w.querySelector('#cpOld').value || '';
+        const n1 = w.querySelector('#cpNew').value || '';
+        const n2 = w.querySelector('#cpNew2').value || '';
+        if (n1.length < 6) { NX.toast('كلمة السر الجديدة قصيرة — 6 أحرف على الأقل', 'err'); return; }
+        if (n1 !== n2) { NX.toast('كلمتا السر غير متطابقتين', 'err'); return; }
+        const user = NX.cloud && NX.cloud.auth && NX.cloud.auth.currentUser;
+        if (!user) { NX.toast('غير متصل بحساب الشركة', 'err'); return; }
+        const cred = firebase.auth.EmailAuthProvider.credential(user.email, oldP);
+        user.reauthenticateWithCredential(cred).then(function () {
+          return user.updatePassword(n1);
+        }).then(function () {
+          NX.log('غيّر كلمة سر الشركة', 'owner', 'OWNER', '');
+          NX.save(); NX.closeModal(); NX.toast('تم تغيير كلمة السر', 'ok');
+        }).catch(function (e) { NX.toast(NX.cloud.errorText(e), 'err'); });
+      });
+    }
+  });
+};
+
+/* ---------------- تشغيل التطبيق ---------------- */
+/* تغيّر قادم من جهاز آخر: أعد رسم الشاشة الحالية مرة واحدة */
+NX._remoteTimer = null;
+NX.storeRemoteChange = function () {
+  clearTimeout(NX._remoteTimer);
+  NX._remoteTimer = setTimeout(function () {
+    if (document.getElementById('app').hidden) return;
+    NX.recalcAll();
+    NX.go(NX.ui.screen);
+    NX.toast('تم تحديث البيانات من جهاز آخر', 'ok');
+  }, 700);
+};
+
+NX.startApp = function () {
+  document.getElementById('authGate').hidden = true;
+  document.getElementById('app').hidden = false;
+  if (NX.cloud && NX.cloud.updateBadge) NX.cloud.updateBadge();
+  if (NX.cloud && NX.cloud.loadReport && NX.state.owner && NX.state.owner.uid) NX.cloud.loadReport(NX.state.owner.uid);
+  NX.renderNav();
+  NX.refreshBell();
+  NX.updateStorageLine();
+  const h = (location.hash || '').replace('#', '');
+  NX.go(NX.SCREENS[h] ? h : 'dashboard');
+};
+
+NX.renderNav = function () {
+  const nav = document.getElementById('nav');
+  let html = '';
+  NX.NAV.forEach(function (g) {
+    const items = g.items.filter(function (it) { return it[0] !== 'meetings_none'; });
+    if (!items.length) return;
+    html += '<div class="nav-group">' + NX.esc(g.group) + '</div>';
+    items.forEach(function (it) {
+      const key = it[0], label = it[1], ico = it[2], dim = it[3];
+      html += '<button class="nav-item ' + (dim ? 'dim' : '') + '" data-act="go" data-screen="' + key + '" type="button">' +
+        '<span class="ico">' + NX.icon(ico) + '</span><span>' + NX.esc(label) + '</span>' +
+        (['approvals', 'problems', 'tasks'].indexOf(key) >= 0 ? '<span class="pill" hidden></span>' : '') +
+        '</button>';
+    });
+  });
+  nav.innerHTML = html;
+  NX.renderNavBadges();
+};
+
+/* ---------------- التنبيهات ---------------- */
+NX.openDrawer = function () {
+  const d = document.getElementById('drawer');
+  const body = document.getElementById('drawerBody');
+  const list = NX.state.notifications;
+  body.innerHTML = list.length ? list.slice(0, 60).map(function (n) {
+    return '<div class="notif ' + (n.read ? '' : 'unread') + '" data-act="openNotif" data-id="' + NX.attr(n.id) + '">' +
+      '<div class="n-t">' + NX.esc(n.title) + '</div>' +
+      '<div class="n-b">' + NX.esc(n.body) + '</div>' +
+      '<div class="n-d">' + NX.relTime(n.ts) + '</div></div>';
+  }).join('') : '<div class="empty">لا تنبيهات</div>';
+  d.hidden = false;
+};
+
+NX.act.openNotif = function (d) {
+  const n = NX.state.notifications.filter(function (x) { return x.id === d.id; })[0];
+  if (!n) return;
+  n.read = true;
+  NX.save(); NX.refreshBell();
+  document.getElementById('drawer').hidden = true;
+  if (n.link && n.link.screen) {
+    if (n.link.id && NX.SCREENS[n.link.screen]) {
+      NX.go(n.link.screen);
+      if (n.link.screen === 'tasks') NX.openTaskModal(n.link.id);
+      else if (n.link.screen === 'reports') NX.openReportModal(n.link.id);
+    } else {
+      NX.go(n.link.screen);
+    }
+  } else {
+    NX.openDrawer();
+  }
+};
+
+/* ---------------- البحث السريع ---------------- */
+NX.globalSearch = function (q) {
+  const box = document.getElementById('searchResults');
+  if (!q || q.length < 2) { box.hidden = true; box.innerHTML = ''; return; }
+  const ql = q.toLowerCase();
+  const res = [];
+  NX.state.employees.forEach(function (e) {
+    if ((e.name + ' ' + e.position).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'موظف', t: e.name + ' — ' + e.position, act: 'openEmp', id: e.id });
+  });
+  NX.state.tasks.forEach(function (t) {
+    if ((t.id + ' ' + t.title).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'مهمة', t: t.id + ' — ' + t.title, act: 'openTask', id: t.id });
+  });
+  NX.state.projects.forEach(function (p) {
+    if (p.title.toLowerCase().indexOf(ql) >= 0) res.push({ k: 'مشروع', t: p.title, act: 'openProject', id: p.id });
+  });
+  NX.state.knowledge.forEach(function (k) {
+    if ((k.title + ' ' + (k.summary || '')).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'معرفة', t: k.title, act: 'openKb', id: k.id });
+  });
+  NX.state.ideas.forEach(function (i) {
+    if (i.title.toLowerCase().indexOf(ql) >= 0) res.push({ k: 'فكرة', t: i.title, act: 'openIdea', id: i.id });
+  });
+  NX.state.reports.forEach(function (r) {
+    if ((r.id + ' ' + r.title).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'تقرير', t: r.id + ' — ' + r.title, act: 'openReport', id: r.id });
+  });
+  box.innerHTML = res.length ? res.slice(0, 12).map(function (r) {
+    return '<button class="sr-item" data-act="' + r.act + '" data-id="' + NX.attr(r.id) + '" type="button">' +
+      '<div class="sr-k">' + NX.esc(r.k) + '</div><div class="sr-t">' + NX.esc(r.t) + '</div></button>';
+  }).join('') : '<div class="sr-item"><div class="sr-t muted">لا نتائج</div></div>';
+  box.hidden = false;
+};
+
+/* ---------------- ربط الأحداث ---------------- */
+document.addEventListener('click', function (ev) {
+  const actEl = ev.target.closest('[data-act]');
+  if (actEl && NX.act[actEl.dataset.act]) {
+    ev.preventDefault();
+    try { NX.act[actEl.dataset.act](actEl.dataset, actEl, ev); }
+    catch (err) { console.error(err); NX.toast('خطأ: ' + err.message, 'err'); }
+    return;
+  }
+  if (!ev.target.closest('.top-search')) {
+    const sr = document.getElementById('searchResults');
+    if (sr) sr.hidden = true;
+  }
+});
+
+document.addEventListener('change', function (ev) {
+  const t = ev.target;
+  if (t.dataset && t.dataset.filter) {
+    const f = NX.ui.tab.tasks || (NX.ui.tab.tasks = { status: 'all', assignee: 'all', q: '' });
+    f[t.dataset.filter] = t.value;
+    NX.go('tasks');
+    return;
+  }
+  if (t.dataset && t.dataset.kb) {
+    const f = NX.ui.tab.kb || (NX.ui.tab.kb = { q: '', cat: 'all', emp: 'all' });
+    f[t.dataset.kb] = t.value;
+    NX.go('knowledge');
+  }
+});
+
+document.addEventListener('input', function (ev) {
+  const t = ev.target;
+  if (t.id === 'globalSearch') { NX.globalSearch(t.value.trim()); return; }
+  if (t.dataset && t.dataset.filter === 'q') {
+    const f = NX.ui.tab.tasks || (NX.ui.tab.tasks = { status: 'all', assignee: 'all', q: '' });
+    f.q = t.value;
+    clearTimeout(NX._qT);
+    NX._qT = setTimeout(function () {
+      const active = document.activeElement;
+      const pos = active && active.selectionStart;
+      NX.go('tasks');
+      const again = document.querySelector('[data-filter="q"]');
+      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (e) {} }
+    }, 320);
+    return;
+  }
+  if (t.dataset && t.dataset.kb === 'q') {
+    const f = NX.ui.tab.kb || (NX.ui.tab.kb = { q: '', cat: 'all', emp: 'all' });
+    f.q = t.value;
+    clearTimeout(NX._qT2);
+    NX._qT2 = setTimeout(function () { NX.go('knowledge'); }, 320);
+  }
+});
+
+document.addEventListener('keydown', function (ev) {
+  if (ev.target.id === 'chatInput' && ev.key === 'Enter' && !ev.shiftKey) {
+    ev.preventDefault();
+    const btn = document.querySelector('[data-act="sendMsg"]');
+    if (btn) NX.act.sendMsg(btn.dataset, btn, ev);
+  }
+  if (ev.key === 'Escape') NX.closeModal();
+});
+
+document.addEventListener('DOMContentLoaded', function () {
+  const loaded = NX.load();
+  NX.state = loaded || NX.blankState();
+  NX.recalcAll();
+
+  document.querySelectorAll('.role-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      NX.ui.role = b.dataset.role;
+      document.querySelectorAll('.role-btn').forEach(function (x) { x.classList.toggle('active', x === b); });
+      NX.toast('الإجراءات القادمة تُسجَّل باسم: ' + NX.actorName());
+      NX.go(NX.ui.screen);
+    });
+  });
+  document.getElementById('btnBell').addEventListener('click', NX.openDrawer);
+  document.getElementById('btnCloseDrawer').addEventListener('click', function () { document.getElementById('drawer').hidden = true; });
+  const backdrop = document.getElementById('navBackdrop');
+  const openNav = function (on) {
+    document.body.classList.toggle('nav-open', on);
+    if (backdrop) backdrop.hidden = !on;
+  };
+  document.getElementById('btnMenu').addEventListener('click', function () {
+    openNav(!document.body.classList.contains('nav-open'));
+  });
+  if (backdrop) backdrop.addEventListener('click', function () { openNav(false); });
+  const btnSearch = document.getElementById('btnSearch');
+  if (btnSearch) {
+    btnSearch.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      const bar = document.querySelector('.topbar');
+      bar.classList.toggle('search-open');
+      if (bar.classList.contains('search-open')) {
+        const inp = document.getElementById('globalSearch');
+        if (inp) setTimeout(function () { inp.focus(); }, 30);
+      }
+    });
+  }
+  document.getElementById('btnLock').addEventListener('click', function () {
+    NX.cloud.flush();
+    NX.cloud.stopWatch();
+    NX.cloud.signOut().then(function () {
+      document.getElementById('app').hidden = true;
+      NX.showAuth('login');
+    });
+  });
+  document.getElementById('btnExportQuick').addEventListener('click', function () { NX.act.exportJson(); });
+
+  window.addEventListener('hashchange', function () {
+    const h = (location.hash || '').replace('#', '');
+    if (NX.SCREENS[h] && h !== NX.ui.screen) NX.go(h);
+  });
+
+  NX.cloud.init();
+  NX.cloud.onAuth(function (user) {
+    if (!user) {
+      NX.cloud.user = null;
+      NX.cloud.stopWatch();
+      NX.showAuth('login');
+      return;
+    }
+    NX.cloud.user = user;
+    NX.showAuth('loading');
+    NX.store.load(user.uid).then(function (assembled) {
+      if (assembled && assembled.owner) {
+        NX.state = NX.migrate(assembled);
+        NX.store._snap = NX.store.snapshot(NX.state);
+        NX.state.owner.lastLogin = NX.now();
+        NX.save();
+      } else {
+        if (!NX.state || !NX.state.owner || !NX.state.owner.name) NX.state = NX.blankState();
+        NX.state.owner.email = NX.state.owner.email || user.email || '';
+        NX.state.owner.uid = user.uid;
+        NX.state.owner.lastLogin = NX.now();
+        NX.store._snap = { meta: {}, cols: {} };
+        NX.save();
+        NX.store.flush();
+      }
+      NX.recalcAll();
+      NX.store.watch(NX.storeRemoteChange);
+      NX.startApp();
+    }).catch(function (e) {
+      NX.showAuth('login', NX.cloud.errorText(e));
+    });
+  });
+});
