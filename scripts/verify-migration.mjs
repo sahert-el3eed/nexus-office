@@ -47,10 +47,11 @@ function encVal(v) {
   return { mapValue: { fields } };
 }
 
-const SRC_UID = 'NwEHKd6l5eUka03NJ7Aq7lNfwT22';
-const srcDoc = await (await fetch(`${B}/companies/${SRC_UID}`, { headers: RH })).json();
-const legacyState = dec((srcDoc.fields || {}).state);
-if (!legacyState) { console.log('لا يوجد مستند قديم للنسخ — توقف'); process.exit(1); }
+/* المصدر: نسخة كاملة محفوظة من شركة حقيقية (لا تعتمد على حالتها الحيّة) */
+const backupFile = process.env.BACKUP || '/workspace/backups/nexus-iyadyassers-p9eAV4VlLFQWJcQp8hiy9TfaZ3g1-FULL-2026-12-30.json';
+const backup = JSON.parse(fs.readFileSync(backupFile, 'utf8'));
+const legacyState = backup.legacyState || (backup.rootDocument && backup.rootDocument.state);
+if (!legacyState) { console.log('لا يوجد مستند قديم في النسخة — توقف'); process.exit(1); }
 const srcCounts = Object.keys(legacyState).filter((k) => Array.isArray(legacyState[k])).reduce((a, k) => { a[k] = legacyState[k].length; return a; }, {});
 console.log('نسخة من شركة حقيقية: ' + Object.entries(srcCounts).filter(([, v]) => v > 0).map(([k, v]) => k + '=' + v).join(' '));
 
@@ -74,16 +75,30 @@ const mem = new Map();
 const localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 new Function('NX', 'localStorage', 'window', 'document', 'console', STORE_SRC + '\n; return NX;')(NX, localStorage, {}, {}, console);
 
+/* (أ) تشغيل ينقطع بين دفعتين */
+NX.store.MIGRATION_BATCH = 2;
+db.__batchCommits = 0; db.__failBatchAfter = 2;
+await NX.store.load(user.uid);
+const firstStatus = (NX.store.migration && NX.store.migration.status) || 'none';
+const rootAfterFail = await db.getRoot(user.uid);
+const legacyKeptAfterFail = !!(rootAfterFail.exists && rootAfterFail.data().state);
+const partial = db.all('employees').length;
+db.__failBatchAfter = undefined;
+/* (ب) التحميل التالي يستأنف ويكمل */
+NX.store._loadPromise = null; NX.store._loadingUid = null; NX.store.ready = false;
 const assembled = await NX.store.load(user.uid);
 const counts = {};
 for (const c of NX.store.COLLECTIONS) counts[c] = (assembled[c] || []).length;
 
 /* 4) تحقق */
-const legacyAfter = await db.__getRaw('companies/' + user.uid);
-const legacyCleared = !legacyAfter || !legacyAfter.state;
+const legacyAfter = await db.getRoot(user.uid);
+const legacyCleared = !legacyAfter.exists || !legacyAfter.data().state;
 const mismatches = Object.keys(srcCounts).filter((k) => NX.store.COLLECTIONS.includes(k) && srcCounts[k] !== counts[k]);
 const meta = db.get('meta');
-const ok = legacyCleared && mismatches.length === 0 && !!meta && NX.store.conflicts.length === 0 && NX.store.unsavedConflicts() === 0;
+const migStatus = (NX.store.migration && NX.store.migration.status) || 'none';
+const ok = legacyCleared && mismatches.length === 0 && !!meta && NX.store.conflicts.length === 0 &&
+  NX.store.unsavedConflicts() === 0 && firstStatus === 'failed' && legacyKeptAfterFail && partial > 0 && migStatus === 'done';
+console.log('انقطاع: الحالة=' + firstStatus + ' · المستند القديم محفوظ=' + legacyKeptAfterFail + ' · جزئي=' + partial + ' · الاستئناف=' + migStatus);
 console.log('بعد الترحيل: ' + Object.entries(counts).filter(([, v]) => v > 0).map(([k, v]) => k + '=' + v).join(' '));
 console.log('المستند القديم أُفرغ: ' + legacyCleared + ' · الإعدادات مكتوبة: ' + !!meta + ' · تعارضات: ' + NX.store.conflicts.length + ' · غير محفوظة: ' + NX.store.unsavedConflicts());
 if (mismatches.length) console.log('فروق في الأعداد: ' + mismatches.map((k) => k + ' ' + srcCounts[k] + '→' + counts[k]).join(', '));

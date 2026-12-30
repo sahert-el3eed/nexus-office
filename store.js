@@ -1,8 +1,8 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.2
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.3
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
-   ضمانات هذه الطبقة (1.9.2 — سلامة البيانات):
+   ضمانات هذه الطبقة (1.9.3 — سلامة البيانات):
    - كل كتابة تمرّ في معاملة Firestore: قراءة النسخة الحالية ثم كتابة
      مشروطة. لا توجد قراءة ثم set() منفصلة. المراجعة (_rev) هي الشرط.
    - معرّف عملية ثابت (_opId) لكل تغيير: إعادة المحاولة بعد مهلة لا تُطبّق
@@ -206,23 +206,24 @@ NX.store._load = function (uid) {
       NX.store.COLLECTIONS.forEach(function (c, i) {
         cols[c] = snaps[i].docs.map(function (d) { return d.data(); });
       });
-      const empty = NX.store.COLLECTIONS.every(function (c) { return (cols[c] || []).length === 0; });
 
-      if (!meta && legacyState) {
-        const m = {};
-        NX.store.META_FIELDS.forEach(function (k) { m[k] = legacyState[k]; });
-        m.schema = legacyState.schema || 1;
-        m.migratedAt = NX.now();
-        m.migratedFrom = 'single-document';
-        NX.store.COLLECTIONS.forEach(function (c) { cols[c] = legacyState[c] || []; });
-        return NX.store.writeAll(ref, m, cols).then(function () {
-          return ref.set({ state: null, migratedAt: m.migratedAt }, { merge: true }).catch(function () {});
-        }).then(function () {
-          return { meta: m, cols: cols, migrated: true };
+      /* الترحيل يُقرَّر من وجود المستند القديم نفسه، لا من وجود الإعدادات:
+         مستند قديم موجود = هناك ما يجب ترحيله، حتى لو كُتبت الإعدادات سابقًا. */
+      if (legacyState) {
+        return NX.store.migrate(ref, legacyState).then(function (res) {
+          if (res.status === 'done' || res.status === 'verified') {
+            const m = {};
+            NX.store.META_FIELDS.forEach(function (k) { m[k] = legacyState[k]; });
+            NX.store.COLLECTIONS.forEach(function (c) { cols[c] = legacyState[c] || []; });
+            return { meta: meta || m, cols: cols, migrated: true, migration: res };
+          }
+          /* فشل أو لم يكتمل: نفتح بما هو موجود في السحابة ونُعلن الحالة،
+             والمستند القديم يبقى كما هو ليُستأنف في التحميل القادم. */
+          return { meta: meta, cols: cols, migrated: false, migration: res };
         });
       }
-      if (!meta && empty) return { meta: null, cols: cols, migrated: false };
-      return { meta: meta, cols: cols, migrated: false };
+      if (!meta) return { meta: null, cols: cols, migrated: false, migration: null };
+      return { meta: meta, cols: cols, migrated: false, migration: null };
     });
   }).then(function (res) {
     const assembled = {};
@@ -235,12 +236,169 @@ NX.store._load = function (uid) {
     NX.store.lastSync = NX.now();
     NX.store._synced = NX.store.snapshot(assembled);
     NX.store.status = 'synced';
+    NX.store.migration = res.migration || null;
+    if (res.migration && res.migration.status === 'failed') {
+      NX.store.status = 'failed';
+      NX.store.lastError = 'migration-incomplete';
+      if (NX.toast) NX.toast('الترحيل لم يكتمل — بياناتك القديمة محفوظة كما هي وسيُستأنف', 'warn');
+    }
     return NX.store.loadConflicts().then(function () {
-      /* تعارضات محفوظة محليًا ولم تُثبَّت في السحابة: تُعرض فورًا وتُعاد محاولة تثبيتها */
       NX.store.outbox().forEach(function (c) { NX.store.addConflictLocal(c); });
       NX.store.flushOutbox();
       return assembled;
     });
+  });
+};
+
+/* ============================================================
+   الترحيل الآمن: حالة صريحة + استئناف من المؤشر + تحقق قبل المسح
+   حالة في companies/{uid}/data/migration:
+   { status: not_started | in_progress | verified | done | failed, cursor, written, ... }
+   لا يُمسح المستند القديم إلا بعد قراءة كل ما كُتب ومقارنته بالمصدر.
+   ============================================================ */
+NX.store.MIGRATION_BATCH = 200;
+
+NX.store.migrationRef = function (ref) { return ref.collection('data').doc('migration'); };
+
+NX.store.stripStamps = function (x) {
+  const o = NX.store.clean(x || {});
+  ['_rev', '_updAt', '_by', '_lastOp'].forEach(function (k) { delete o[k]; });
+  return o;
+};
+
+/* خطة الترحيل: الإعدادات أولًا ثم كل مجموعة بالترتيب */
+NX.store.migrationPlan = function (legacy, migratedAt) {
+  const dev = NX.store.device();
+  const stamp = function (d) {
+    const o = NX.store.clean(d);
+    if (!o._rev) o._rev = 1;
+    if (!o._updAt) o._updAt = NX.now();
+    if (!o._by) o._by = dev;
+    return o;
+  };
+  const plan = [];
+  const meta = {};
+  NX.store.META_FIELDS.forEach(function (k) { meta[k] = legacy[k]; });
+  meta.schema = legacy.schema || 1;
+  meta.migratedAt = migratedAt || NX.now();
+  meta.migratedFrom = 'single-document';
+  plan.push({ col: '__meta__', items: [{ id: 'meta', data: stamp(meta) }] });
+  NX.store.COLLECTIONS.forEach(function (c) {
+    const items = (legacy[c] || []).map(function (it, i) {
+      return { id: NX.store.itemId(it, i), data: stamp(it) };
+    });
+    plan.push({ col: c, items: items });
+  });
+  return plan;
+};
+
+NX.store.migrate = function (ref, legacy) {
+  return NX.store.migrationRef(ref).get().then(function (s) {
+    let st = s.exists ? s.data() : null;
+    /* خطة ثابتة عبر الاستئنافات: نفس startedAt ونفس migratedAt */
+    const startedAt = (st && st.startedAt) || NX.now();
+    const plan = NX.store.migrationPlan(legacy, startedAt);
+    const total = plan.reduce(function (a, p) { return a + p.items.length; }, 0);
+    /* مكتمل سابقًا ومُتحقَّق منه: لا شيء نفعله (حتى لو بقي المستند القديم، نُكمل مسحه) */
+    if (st && st.status === 'done') {
+      if (!legacy) return { status: 'done', state: st };
+      return { status: 'done', state: st };
+    }
+    if (!st || st.status === 'not_started' || !st.cursor || st.total !== total) {
+      st = { status: 'in_progress', cursor: { col: 0, index: 0 }, written: 0, total: total, startedAt: startedAt };
+    } else {
+      st = Object.assign({}, st, { status: 'in_progress' });
+    }
+    return NX.store.migrationSave(ref, st).then(function () {
+      return NX.store.migrationWrite(ref, plan, st);
+    }).then(function (afterWrite) {
+      return NX.store.migrationVerify(ref, plan).then(function (check) {
+        if (!check.ok) {
+          return NX.store.migrationSave(ref, Object.assign({}, afterWrite, {
+            status: 'failed', mismatch: check.mismatch.slice(0, 5), failedAt: NX.now()
+          })).then(function (s2) { return { status: 'failed', state: s2, mismatch: check.mismatch }; });
+        }
+        return NX.store.migrationSave(ref, Object.assign({}, afterWrite, { status: 'verified', verifiedAt: NX.now() }))
+          .then(function () {
+            /* المسح بعد التحقق فقط */
+            return ref.set({ state: null, migratedAt: NX.now() }, { merge: true });
+          })
+          .then(function () {
+            return NX.store.migrationSave(ref, Object.assign({}, afterWrite, { status: 'done', completedAt: NX.now() }));
+          })
+          .then(function (s3) { return { status: 'done', state: s3 }; });
+      });
+    });
+  }).catch(function (e) {
+    return { status: 'failed', error: (e && (e.code || e.message)) || 'migration-error' };
+  });
+};
+
+NX.store.migrationSave = function (ref, st) {
+  const rec = NX.store.clean(Object.assign({}, st, { _updAt: NX.now() }));
+  return NX.store.migrationRef(ref).set(rec).then(function () { return rec; })
+    .catch(function () { return rec; });
+};
+
+NX.store.migrationWrite = function (ref, plan, st) {
+  const db = NX.cloud.db;
+  let cursor = st.cursor || { col: 0, index: 0 };
+  let written = st.written || 0;
+
+  const step = function () {
+    const entry = plan[cursor.col];
+    if (!entry) return Promise.resolve(Object.assign({}, st, { cursor: cursor, written: written }));
+    if (cursor.index >= entry.items.length) {
+      cursor = { col: cursor.col + 1, index: 0 };
+      return step();
+    }
+    const slice = entry.items.slice(cursor.index, cursor.index + NX.store.MIGRATION_BATCH);
+    const batch = db.batch();
+    slice.forEach(function (it) {
+      const target = entry.col === '__meta__' ? ref.collection('data').doc('meta') : ref.collection(entry.col).doc(it.id);
+      batch.set(target, it.data);
+    });
+    return batch.commit().then(function () {
+      cursor = { col: cursor.col, index: cursor.index + slice.length };
+      written += slice.length;
+      /* المؤشر يُحفظ بعد كل دفعة: الانقطاع يعني استئنافًا من هنا */
+      return NX.store.migrationSave(ref, Object.assign({}, st, { status: 'in_progress', cursor: cursor, written: written }))
+        .then(function (saved) { st = saved; return step(); });
+    });
+  };
+  return step();
+};
+
+/* تحقق: قراءة كل ما كُتب ومقارنة محتواه بالمصدر، لا العدّ فقط */
+NX.store.migrationVerify = function (ref, plan) {
+  const reads = plan.map(function (entry) {
+    if (entry.col === '__meta__') {
+      return ref.collection('data').doc('meta').get().then(function (s) {
+        return { entry: entry, docs: s.exists ? [s.data()] : [] };
+      });
+    }
+    return ref.collection(entry.col).get().then(function (s) {
+      return { entry: entry, docs: s.docs.map(function (d) { return d.data(); }) };
+    });
+  });
+  return Promise.all(reads).then(function (rows) {
+    const mismatch = [];
+    rows.forEach(function (row) {
+      const got = {};
+      if (row.entry.col === '__meta__') {
+        if (row.docs[0]) got.meta = row.docs[0];
+      } else {
+        row.docs.forEach(function (d, i) { got[NX.store.itemId(d, i)] = d; });
+      }
+      row.entry.items.forEach(function (it) {
+        const found = got[it.id];
+        if (!found) { mismatch.push(row.entry.col + '/' + it.id + ':missing'); return; }
+        if (!NX.store.same(NX.store.stripStamps(found), NX.store.stripStamps(it.data))) {
+          mismatch.push(row.entry.col + '/' + it.id + ':differs');
+        }
+      });
+    });
+    return { ok: mismatch.length === 0, mismatch: mismatch };
   });
 };
 

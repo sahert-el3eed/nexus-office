@@ -32,6 +32,8 @@ function makeDb(opts = {}) {
   const db = {
     __failNextWrites: 0,
     __failConflictWrites: 0,
+    __batchCommits: 0,
+    __failBatchAfter: undefined,
     __txDelay: opts.txDelay || 0,
     __reads: 0,
     __writes: 0,
@@ -112,6 +114,9 @@ function makeDb(opts = {}) {
       commit() {
         return Promise.resolve().then(() => {
           const f = db._maybeFail(); if (f) return f;
+          if (db.__failBatchAfter !== undefined && ++db.__batchCommits > db.__failBatchAfter) {
+            return Promise.reject(Object.assign(new Error('batch failed'), { code: 'unavailable' }));
+          }
           ops.forEach((o) => {
             if (o.del) data.delete(o.ref.__key);
             else { data.set(o.ref.__key, clone(o.obj)); ver.set(o.ref.__key, (ver.get(o.ref.__key) || 0) + 1); }
@@ -386,17 +391,21 @@ async function test7() {
   db.data.delete('companies/' + UID + '/data/meta');
   const storage = makeStorage();
   const A = makeSandbox(db, storage);
-  db.failNext(1);
-  let firstFailed = false;
-  try { await A.store.load(UID); } catch (e) { firstFailed = true; }
+  A.store.MIGRATION_BATCH = 1;
+  db.__batchCommits = 0; db.__failBatchAfter = 1;   /* تفشل الدفعة الثانية */
+  await A.store.load(UID);
+  db.__failBatchAfter = undefined;
+  const firstStatus = (A.store.migration && A.store.migration.status) || 'none';
   const legacyStillThere = !!(db.data.get('companies/' + UID) || {}).state;
   const B = makeSandbox(db, storage);
   const assembled = await B.store.load(UID);
   const migratedTasks = db.all('tasks').map((t) => t.id);
   const legacyCleared = (db.data.get('companies/' + UID) || {}).state === null;
-  check('7. ترحيل يفشل ثم يُعاد بنجاح دون فقدان',
-    firstFailed && legacyStillThere && migratedTasks.includes('TSK-0001') && legacyCleared && (assembled.tasks || []).length === 1,
-    'firstFailed=' + firstFailed + ' legacyKept=' + legacyStillThere + ' migrated=' + migratedTasks.join(','));
+  const secondStatus = (B.store.migration && B.store.migration.status) || 'none';
+  check('7. ترحيل يفشل ثم يُستأنف بنجاح دون فقدان',
+    firstStatus === 'failed' && legacyStillThere && migratedTasks.includes('TSK-0001') && legacyCleared &&
+    (assembled.tasks || []).length === 1 && secondStatus === 'done',
+    'first=' + firstStatus + ' legacyKept=' + legacyStillThere + ' migrated=' + migratedTasks.join(',') + ' second=' + secondStatus);
 }
 
 /* ============================================================
@@ -803,8 +812,71 @@ async function test24() {
     'conflicts=' + A.store.conflicts.length + ' title=' + server.title + ' rev=' + server._rev);
 }
 
+/* ============================================================
+   25) ترحيل ينقطع بين دفعتين على شكل شركة حقيقية: يُستأنف بلا فقدان ولا تكرار
+   ============================================================ */
+function fixtureA() {
+  const mk = (i, name) => ({ id: 'EMP-' + i, name: name, department: 'الاستوديو الإبداعي', level: 1, xp: 0, status: 'available' });
+  const names = ['أم خالد', 'أم جاسر', 'إسلام فوزي', 'خالد المصري', 'مروان ريحان', 'حليم', 'ملك دهشان', 'مروان مسلماني', 'إياد الموجي', 'بولتكس', 'سارة'];
+  return {
+    employees: names.map((n, i) => mk(String(i + 1).padStart(2, '0'), n)),
+    tasks: [{ id: 'TSK-0001', title: 'تقرير ميتا', status: 'under_review' }],
+    activity: [1, 2, 3, 4].map((i) => ({ id: 'act-' + i, action: 'إجراء ' + i, actorName: 'إياد ياسر' })),
+    notifications: [{ id: 'ntf-1', title: 'مهمة جديدة مُسندة' }]
+  };
+}
+
+function fixtureB() {
+  const f = fixtureA();
+  f.tasks = [{ id: 'TSK-0009', title: 'فكره إعلانيه لمنتج عصير', status: 'assigned' }];
+  f.activity = [1, 2, 3, 4, 5, 6].map((i) => ({ id: 'actB-' + i, action: 'إجراء ' + i }));
+  f.notifications = [{ id: 'ntfB-1', title: 'أ' }, { id: 'ntfB-2', title: 'ب' }];
+  f.channels = [{ id: 'ch-1', name: 'المالك ↔ المدير الإداري' }, { id: 'ch-2', name: 'المجموعة العامة — كل الفريق' }];
+  f.reports = [{ id: 'rep-1', title: 'التقرير التنفيذي — 29 ديسمبر، 2026' }];
+  return f;
+}
+
+async function interruptedMigration(label, tag, fixture) {
+  const db = makeDb(); const UID = await useUid(db, tag);
+  const meta = await seedMeta(db, UID);
+  const legacy = stateWith(meta, fixture);
+  db.data.set('companies/' + UID, clone({ state: legacy, email: 'x@y.z' }));
+  db.data.delete('companies/' + UID + '/data/meta');
+  const storage = makeStorage();
+  const A = makeSandbox(db, storage);
+  A.store.MIGRATION_BATCH = 2;          /* دفعات صغيرة لضمان انقطاع بينها */
+  db.__batchCommits = 0; db.__failBatchAfter = 2;
+  await A.store.load(UID);
+  const first = (A.store.migration && A.store.migration.status) || 'none';
+  const legacyAfterFirst = !!(db.data.get('companies/' + UID) || {}).state;
+  const writtenAfterFirst = db.all('employees').length;
+  /* التحميل التالي يستأنف من المؤشر */
+  const B = makeSandbox(db, storage);
+  B.store.MIGRATION_BATCH = 2;
+  db.__failBatchAfter = undefined;
+  const assembled = await B.store.load(UID);
+  const second = (B.store.migration && B.store.migration.status) || 'none';
+  const legacyCleared = (db.data.get('companies/' + UID) || {}).state === null;
+  const counts = {};
+  Object.keys(fixture).forEach((k) => { counts[k] = db.all(k).length; });
+  const expected = {};
+  Object.keys(fixture).forEach((k) => { expected[k] = fixture[k].length; });
+  const noDup = Object.keys(expected).every((k) => counts[k] === expected[k]);
+  const sample = db.all('employees').map((e) => e.name).sort();
+  const srcNames = fixture.employees.map((e) => e.name).sort();
+  const sameContent = JSON.stringify(sample) === JSON.stringify(srcNames);
+  const state = db.get('meta');
+  if (B.store.migration && B.store.migration.status !== 'done') console.log('[dbg25]', JSON.stringify(db.data.get('companies/' + UID + '/data/migration')));
+  check('25. ' + label + ': انقطاع بين دفعتين ثم استئناف بلا فقدان ولا تكرار',
+    first === 'failed' && legacyAfterFirst && writtenAfterFirst > 0 && second === 'done' && legacyCleared && noDup && sameContent && !!state,
+    'first=' + first + ' partial=' + writtenAfterFirst + ' second=' + second + ' counts=' + JSON.stringify(counts) + ' legacy=' + legacyCleared);
+}
+
+async function test25() { await interruptedMigration('شكل شركة أ', 'uid-25', fixtureA()); }
+async function test26() { await interruptedMigration('شكل شركة ب', 'uid-26', fixtureB()); }
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
@@ -812,7 +884,7 @@ if (REAL) {
   REAL_DB = new RealFirestore(user.idToken, user.uid);
   REAL_DB.__uid = user.uid;
   console.log('Firestore حقيقي — حساب اختبار مؤقت: ' + user.email + ' (' + user.uid + ')');
-  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
+  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];  /* 25/26 تستخدمان مستند شركة خام لا تُتيحه قواعد الإنتاج: محاكاة فقط */  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
   globalThis.__REAL_USER = user;
 }
 const chosen = only ? tests.filter((t, i) => only.includes(i + 1)) : tests;

@@ -62,6 +62,8 @@ export class RealFirestore {
     this.token = token; this.uid = uid; this.__reads = 0; this.__writes = 0; this.cache = new Map();
     this.__failNext = 0;        /* محاكاة انقطاع الشبكة: تفشل الكتابات القادمة */
     this.__failConflictWrites = 0;  /* محاكاة فشل كتابة سجل التعارض */
+    this.__failBatchAfter = undefined;
+    this.__batchCommits = 0;
     this.__dropOnce = false;    /* محاكاة ضياع الردّ: الكتابة تصل والسيرفر يردّ لكن الردّ لا يصل */
   }
   failNext(n = 1) { this.__failNext += n; }
@@ -158,8 +160,14 @@ export class RealFirestore {
     }
   }
 
-  async setRoot(uid, obj) {
-    await this._fetch(`${BASE}/companies/${uid}`, { method: 'PATCH', body: JSON.stringify(encDoc(obj)) });
+  async setRoot(uid, obj, opts) {
+    let body = obj;
+    if (opts && opts.merge) {
+      /* دمج حقيقي: Firestore لا يحذف الحقول غير المذكورة مع updateMask */
+      const cur = await this.getRoot(uid);
+      body = Object.assign({}, cur.exists ? cur.data() : {}, obj);
+    }
+    await this._fetch(`${BASE}/companies/${uid}`, { method: 'PATCH', body: JSON.stringify(encDoc(body)) });
   }
 
   collection(name) {
@@ -170,7 +178,7 @@ export class RealFirestore {
           return {
             __root: uid,
             get: () => self.getRoot(uid),
-            set: (o) => self.setRoot(uid, o),
+            set: (o, opts) => self.setRoot(uid, o, opts),
             collection: (sub) => self.collection(sub)
           };
         },
@@ -253,6 +261,10 @@ export class RealFirestore {
       set(ref, obj) { ops.push({ ref, obj }); },
       delete(ref) { ops.push({ ref, del: true }); },
       commit: async () => {
+        this.__batchCommits = (this.__batchCommits || 0) + 1;
+        if (self.__failBatchAfter !== undefined && (self.__batchCommits || 0) > self.__failBatchAfter) {
+          throw Object.assign(new Error('batch failed'), { code: 'unavailable' });
+        }
         for (const o of ops) {
           if (o.del) await self.deleteDoc(o.ref.__col, o.ref.__id);
           else await self.setDoc(o.ref.__col, o.ref.__id, o.obj);
