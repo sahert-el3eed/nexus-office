@@ -93,7 +93,10 @@ NX.showAuth = function (mode, err) {
       NX.showAuth('loading');
       NX.cloud.signUp(email, p1).then(function (cred) {
         const uid = cred.user.uid;
-        const keep = NX.state && NX.state.owner && NX.state.owner.name && (NX.state.owner.passcodeHash || (NX.state.activity && NX.state.activity.length));
+        /* نُرحّل بيانات هذا الجهاز فقط إذا كانت لم تُزامَن قط (لا حساب لها).
+           بيانات جهاز ينتمي لحساب آخر لا تُنسخ إلى شركة جديدة. */
+        const localUid = NX.state && NX.state.owner && NX.state.owner.uid;
+        const keep = !localUid && NX.state && NX.state.owner && NX.state.owner.name && (NX.state.owner.passcodeHash || (NX.state.activity && NX.state.activity.length));
         if (!keep) NX.state = NX.blankState();
         NX.state.owner.name = name;
         NX.state.owner.email = email;
@@ -144,8 +147,9 @@ NX.showAuth = function (mode, err) {
           NX.save();
           return null;
         }
-        /* لا توجد شركة في السحابة لهذا الحساب: ارفع ما على هذا الجهاز إن وجد */
-        if (!NX.state || !NX.state.owner || !NX.state.owner.name) NX.state = NX.blankState();
+        /* لا توجد شركة في السحابة لهذا الحساب: ارفع ما على هذا الجهاز فقط إن كان بلا حساب */
+        const hasLocal = NX.state && NX.state.owner && NX.state.owner.name && !NX.state.owner.uid;
+        if (!hasLocal) NX.state = NX.blankState();
         NX.state.owner.email = NX.state.owner.email || email;
         NX.state.owner.uid = uid;
         NX.state.owner.lastLogin = NX.now();
