@@ -120,6 +120,13 @@ NX.showAuth = function (mode, err) {
               NX.store._snap = NX.store.snapshot(NX.state);
             });
           }
+          if (!r.seeded) {
+            /* الشركة مهيّأة سابقًا على جهاز آخر: نتبنّى بيانات السحابة ولا نكتب حالتنا الفارغة */
+            return NX.store.load(uid).then(function (assembled) {
+              NX.state = NX.migrate(assembled || NX.state);
+              NX.store._snap = NX.store.snapshot(NX.state);
+            });
+          }
           NX.store._snap = NX.store.snapshot(NX.state);
           NX.store.status = 'synced';
           NX.store.clearPending();
@@ -182,6 +189,13 @@ NX.showAuth = function (mode, err) {
               if (w.state !== 'ready') throw Object.assign(new Error('جهاز آخر يُنشئ الشركة الآن — أعد المحاولة بعد لحظات'), { code: 'init-busy' });
               return NX.store.load(uid);
             }).then(function (assembled) {
+              NX.state = NX.migrate(assembled || NX.state);
+              NX.store._snap = NX.store.snapshot(NX.state);
+            });
+          }
+          if (!r.seeded) {
+            /* الشركة مهيّأة سابقًا على جهاز آخر: نتبنّى بيانات السحابة ولا نكتب حالتنا الفارغة */
+            return NX.store.load(uid).then(function (assembled) {
               NX.state = NX.migrate(assembled || NX.state);
               NX.store._snap = NX.store.snapshot(NX.state);
             });
