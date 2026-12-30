@@ -1,47 +1,59 @@
 /* ============================================================
-   اختبارات طبقة البيانات — NEXUS OFFICE 1.7.0
+   اختبارات طبقة البيانات — NEXUS OFFICE 1.8.0
    تُشغَّل بـ: node tests/store.test.mjs
-   تغطي السيناريوهات السبعة المطلوبة على قاعدة Firestore وهمية.
+   15 سيناريو: السبعة السابقة + ثمانية لسلامة البيانات في 1.8.0.
+   قاعدة الاختبار تحاكي دلالات Firestore: معاملات (runTransaction)
+   تُقرأ فيها النسخ أولًا ثم تُكتب، وتُرفض وتُعاد إذا تغيّرت النسخة
+   بين القراءة والكتابة. السيناريوهات التي تحتاج سيرفرًا حقيقيًا
+   مُعلَّمة بوضوح في المخرجات (انظر tests/firestore-real.test.mjs).
    ============================================================ */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { RealFirestore, createTestUser, deleteTestUser } from './firestore-real.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REAL = process.env.NX_REAL === '1';   /* NX_REAL=1 → نفس السيناريوهات على Firestore الحقيقي */
+let REAL_DB = null, REAL_UID = null;
 const STORE_SRC = fs.readFileSync(path.join(__dirname, '..', 'store.js'), 'utf8');
 
 const clone = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* ---------- Firestore وهمي ---------- */
+/* ---------- Firestore وهمي بدلالات معاملات ---------- */
 function makeDb(opts = {}) {
+  if (REAL) return REAL_DB;
   const data = new Map();          // "path" -> object
-  const listeners = [];            // {prefix, cb}
+  const ver = new Map();           // "path" -> version counter (شبيهة بـ updateTime)
   const seg = (k) => k.split('/');
 
   const db = {
     __failNextWrites: 0,
-    __delay: opts.delay || 0,
+    __txDelay: opts.txDelay || 0,
     __reads: 0,
     __writes: 0,
+    __txCommits: 0,
+    __txRetries: 0,
     __uid: null,
-    data,
+    data, ver,
     failNext(n = 1) { db.__failNextWrites += n; },
     _maybeFail() {
       if (db.__failNextWrites > 0) { db.__failNextWrites--; return Promise.reject(Object.assign(new Error('network lost'), { code: 'unavailable' })); }
       return null;
     },
     _key(col, id) { return 'companies/' + db.__uid + '/' + col + '/' + id; },
-    seed(col, id, obj) { data.set(db._key(col, id), clone(obj)); },
-    get(col, id) { return data.get(db._key(col, id)); },
-    all(col) {
-      const p = 'companies/' + db.__uid + '/' + col + '/';
-      return [...data.entries()].filter(([k]) => k.startsWith(p) && seg(k).length === seg(p).length).map(([, v]) => clone(v));
+    seed(col, id, obj) {
+      const k = (col === 'meta' ? 'companies/' + db.__uid + '/data/meta' : db._key(col, id));
+      data.set(k, clone(obj)); ver.set(k, (ver.get(k) || 0) + 1);
     },
-    pushRemote(col, id, obj) {
-      const key = db._key(col, id);
-      if (obj === null) data.delete(key); else data.set(key, clone(obj));
-      listeners.filter((l) => key.startsWith(l.prefix + '/')).forEach((l) => l.cb(id, obj === null ? null : clone(obj)));
+    get(col, id) {
+      const k = (col === 'meta' ? 'companies/' + db.__uid + '/data/meta' : db._key(col, id));
+      return data.get(k);
+    },
+    all(col) {
+      const p = (col === 'meta' ? 'companies/' + db.__uid + '/data/' : 'companies/' + db.__uid + '/' + col + '/');
+      return [...data.entries()].filter(([k]) => k.startsWith(p) && seg(k).length === seg(p).length).map(([, v]) => clone(v));
     }
   };
 
@@ -58,13 +70,13 @@ function makeDb(opts = {}) {
       set(obj) {
         return Promise.resolve().then(() => {
           const f = db._maybeFail(); if (f) return f;
-          return sleep(db.__delay).then(() => { db.__writes++; data.set(key, clone(obj)); return true; });
+          db.__writes++; data.set(key, clone(obj)); ver.set(key, (ver.get(key) || 0) + 1); return true;
         });
       },
       delete() {
         return Promise.resolve().then(() => {
           const f = db._maybeFail(); if (f) return f;
-          db.__writes++; data.delete(key); return true;
+          db.__writes++; data.delete(key); ver.set(key, (ver.get(key) || 0) + 1); return true;
         });
       },
       collection(sub) { return collectionAt(key + '/' + sub); }
@@ -80,17 +92,12 @@ function makeDb(opts = {}) {
           .map(([k, v]) => ({ id: seg(k).pop(), data: () => clone(v) }));
         return Promise.resolve({ docs });
       },
-      onSnapshot(cb) {
-        const entry = { prefix, cb: (id, obj) => cb({
-          docChanges: () => [{ type: obj === null ? 'removed' : 'modified', doc: { id, data: () => clone(obj) } }]
-        }) };
-        listeners.push(entry);
-        return () => { const i = listeners.indexOf(entry); if (i >= 0) listeners.splice(i, 1); };
-      }
+      onSnapshot() { return () => {}; }
     };
   }
 
   db.collection = (name) => collectionAt(name);
+
   db.batch = () => {
     const ops = [];
     return {
@@ -99,12 +106,51 @@ function makeDb(opts = {}) {
       commit() {
         return Promise.resolve().then(() => {
           const f = db._maybeFail(); if (f) return f;
-          ops.forEach((o) => { if (o.del) data.delete(o.ref.__key); else data.set(o.ref.__key, clone(o.obj)); });
+          ops.forEach((o) => {
+            if (o.del) data.delete(o.ref.__key);
+            else { data.set(o.ref.__key, clone(o.obj)); ver.set(o.ref.__key, (ver.get(o.ref.__key) || 0) + 1); }
+          });
           return true;
         });
       }
     };
   };
+
+  /* معاملة: قراءة كل المستندات ثم كتابة، والرفض وإعادة المحاولة إذا تغيّرت نسخة */
+  db.runTransaction = async function runTx(fn, attempt = 0) {
+    const reads = new Map();
+    const writes = [];
+    const tx = {
+      get(ref) {
+        return Promise.resolve().then(async () => {
+          db.__reads++;
+          const v = data.get(ref.__key);
+          reads.set(ref.__key, ver.get(ref.__key) || 0);
+          if (db.__txDelay) await sleep(db.__txDelay);
+          return { exists: v !== undefined, data: () => clone(v) };
+        });
+      },
+      set(ref, obj) { writes.push({ key: ref.__key, obj }); },
+      delete(ref) { writes.push({ key: ref.__key, del: true }); }
+    };
+    const out = await fn(tx);
+    for (const [k, v] of reads.entries()) {
+      if ((ver.get(k) || 0) !== v) {
+        db.__txRetries++;
+        if (attempt >= 6) throw Object.assign(new Error('contention'), { code: 'aborted' });
+        return db.runTransaction(fn, attempt + 1);
+      }
+    }
+    const f = db._maybeFail(); if (f) return f;
+    writes.forEach((w) => {
+      if (w.del) data.delete(w.key);
+      else data.set(w.key, clone(w.obj));
+      ver.set(w.key, (ver.get(w.key) || 0) + 1);
+    });
+    db.__txCommits++;
+    return out;
+  };
+
   return db;
 }
 
@@ -121,7 +167,7 @@ function makeStorage(seed = {}) {
 }
 
 /* ---------- تحميل store.js في بيئة معزولة ---------- */
-function makeSandbox(db, storage, opts = {}) {
+function makeSandbox(db, storage) {
   const NX = {
     APP: { storageKey: 'nexus.state' },
     BUILD: 'test',
@@ -137,27 +183,62 @@ function makeSandbox(db, storage, opts = {}) {
   const sandbox = { NX, localStorage: storage, window: {}, document: {}, console };
   const fn = new Function('NX', 'localStorage', 'window', 'document', 'console', STORE_SRC + '\n; return NX;');
   fn(sandbox.NX, sandbox.localStorage, sandbox.window, sandbox.document, console);
-  sandbox.NX.__flushAll = async () => {
+  NX.__flushAll = async () => {
     for (let i = 0; i < 12; i++) {
-      await sandbox.NX.store.flush();
-      if (sandbox.NX.store.status === 'synced' && !sandbox.NX.store._writing && !sandbox.NX.store._dirty) return true;
+      await NX.store.flush();
+      if (NX.store.status === 'synced' && !NX.store._writing && !NX.store._dirty) return true;
       await sleep(5);
     }
-    return sandbox.NX.store.status === 'synced';
+    return NX.store.status === 'synced';
   };
-  return sandbox.NX;
+  return NX;
 }
 
-function stateWith(ownerUid, extra = {}) {
-  return Object.assign({
+/* ---------- حالة اختبار ---------- */
+async function seedMeta(db, UID, settings) {
+  const now = '2026-01-01T00:00:00.000Z';
+  const meta = {
+    owner: { name: 'إياد', uid: UID, email: 'x@y.z', _rev: 1, _updAt: now, _by: 'dev-seed' },
+    settings: Object.assign({ reportHour: '12:00' }, settings || {}, { _rev: 1, _updAt: now, _by: 'dev-seed' }),
+    director: { name: 'حازم', _rev: 1, _updAt: now, _by: 'dev-seed' },
     schema: 1,
-    owner: { name: 'إياد', uid: ownerUid, email: 'x@y.z' },
-    settings: { reportHour: '12:00' },
-    director: { name: 'حازم' },
+    _rev: 1, _updAt: now, _by: 'dev-seed'
+  };
+  if (REAL) await db.seed('meta', 'meta', meta);
+  else {
+    db.data.set('companies/' + UID + '/data/meta', clone(meta));
+    db.ver.set('companies/' + UID + '/data/meta', 1);
+  }
+  return meta;
+}
+
+function stateWith(meta, extra = {}) {
+  return Object.assign({
+    schema: meta.schema,
+    owner: clone(meta.owner),
+    settings: clone(meta.settings),
+    director: clone(meta.director),
     employees: [], tasks: [], projects: [], meetings: [], messages: [], reports: [],
     xpTx: [], approvals: [], knowledge: [], activity: [], notifications: [], problems: [],
     ideas: [], ideaEvals: [], devPlans: [], promotions: [], evaluations: [], channels: []
   }, extra);
+}
+
+function boot(db, UID, meta, storage, extra) {
+  const NX = makeSandbox(db, storage || makeStorage());
+  NX.state = stateWith(meta, extra || {});
+  NX.store.uid = UID;
+  NX.store.ready = true;
+  NX.store.online = true;
+  NX.store._synced = { meta: clone(meta), cols: {} };
+  return NX;
+}
+
+/* في الوضع الحقيقي: نفس حساب الاختبار لكل السيناريوهات مع تفريغ قبل كل واحد */
+async function useUid(db, tag) {
+  if (!REAL) { db.__uid = tag; return tag; }
+  await db.clearCompany();
+  return REAL_UID;
 }
 
 /* ---------- عدّاد النتائج ---------- */
@@ -168,58 +249,53 @@ function check(name, cond, detail) {
 }
 
 /* ============================================================
-   الاختبار 1: جهازان يعدّلان مهمتين مختلفتين
+   1) جهازان يعدّلان مهمتين مختلفتين
    ============================================================ */
 async function test1() {
-  const db = makeDb();
-  const UID = 'uid-1'; db.__uid = UID;
-  const A = makeSandbox(db, makeStorage());
-  const B = makeSandbox(db, makeStorage());
-  A.state = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'من الجهاز أ' }] });
-  B.state = stateWith(UID, { tasks: [{ id: 'TSK-0002', title: 'من الجهاز ب' }] });
-  A.store.uid = UID; A.store.ready = true; A.store._synced = { meta: {}, cols: {} };
-  B.store.uid = UID; B.store.ready = true; B.store._synced = { meta: {}, cols: {} };
-  A.store.queue(A.state); B.store.queue(B.state);
-  await A.__flushAll(); await B.__flushAll();
-  const tasks = db.all('tasks').map((t) => t.id).sort();
-  check('1. جهازان يعدّلان مهمتين مختلفتين: كلتاهما محفوظة', tasks.join(',') === 'TSK-0001,TSK-0002', tasks.join(','));
+  const db = makeDb(); const UID = await useUid(db, 'uid-1');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [{ id: 'TSK-0001', title: 'من الجهاز أ' }] });
+  const B = boot(db, UID, meta, makeStorage(), { tasks: [{ id: 'TSK-0002', title: 'من الجهاز ب' }] });
+  await Promise.all([A.__flushAll(), B.__flushAll()]);
+  const tasks = db.all('tasks').map((t) => t.id).sort().join(',');
+  check('1. جهازان يعدّلان مهمتين مختلفتين: كلتاهما محفوظة', tasks === 'TSK-0001,TSK-0002', tasks);
 }
 
 /* ============================================================
-   الاختبار 2: جهازان يعدّلان نفس المهمة
+   2) جهازان يعدّلان نفس المهمة
    ============================================================ */
 async function test2() {
-  const db = makeDb();
-  const UID = 'uid-2'; db.__uid = UID;
-  db.seed('tasks', 'TSK-0001', { id: 'TSK-0001', title: 'الأصل', _updAt: '2026-01-01T00:00:00.000Z' });
-  const A = makeSandbox(db, makeStorage());
-  const B = makeSandbox(db, makeStorage());
-  A.state = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'تعديل أ' }] });
-  B.state = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'تعديل ب' }] });
-  for (const [X] of [[A], [B]]) { X.store.uid = UID; X.store.ready = true; }
-  A.store._synced = { meta: {}, cols: { tasks: [{ id: 'TSK-0001', title: 'الأصل', _updAt: '2026-01-01T00:00:00.000Z' }] } };
-  B.store._synced = { meta: {}, cols: { tasks: [{ id: 'TSK-0001', title: 'الأصل', _updAt: '2026-01-01T00:00:00.000Z' }] } };
-  A.store.queue(A.state); await A.__flushAll();
-  B.store.queue(B.state); await B.__flushAll();
+  const db = makeDb(); const UID = await useUid(db, 'uid-2');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  const B = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  B.store._synced.cols.tasks = [clone(base)];
+  A.state.tasks[0].title = 'تعديل أ';
+  B.state.tasks[0].title = 'تعديل ب';
+  await A.__flushAll();
+  await B.__flushAll();
   const server = db.get('tasks', 'TSK-0001');
-  const conflictKept = (B.state.conflicts || []).length > 0;
+  const cnf = B.store.conflicts[0];
+  const durable = db.all('conflicts')[0];
   check('2. تعديل نفس المهمة: لا كتابة فوقية صامتة ويُحفظ الطرفان',
-    conflictKept && server.title === 'تعديل أ' && B.state.conflicts[0].local.title === 'تعديل ب',
-    'server=' + server.title + ' conflicts=' + (B.state.conflicts || []).length);
+    !!cnf && server.title === 'تعديل أ' && cnf.local.title === 'تعديل ب' && cnf.remote.title === 'تعديل أ' && !!durable,
+    'server=' + server.title + ' conflicts=' + B.store.conflicts.length + ' durable=' + !!durable);
+  check('2ب. نسخة السيرفر تصبح هي العنصر الحيّ على الجهاز الثاني', B.state.tasks[0].title === 'تعديل أ', B.state.tasks[0].title);
 }
 
 /* ============================================================
-   الاختبار 3: تعديل أثناء رفع جارٍ
+   3) تعديل أثناء رفع جارٍ
    ============================================================ */
 async function test3() {
-  const db = makeDb({ delay: 40 });
-  const UID = 'uid-3'; db.__uid = UID;
-  const A = makeSandbox(db, makeStorage());
-  A.state = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'أول' }] });
-  A.store.uid = UID; A.store.ready = true; A.store._synced = { meta: {}, cols: {} };
+  const db = makeDb({ txDelay: 30 }); const UID = await useUid(db, 'uid-3');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [{ id: 'TSK-0001', title: 'أول' }] });
   A.store.queue(A.state);
   const p = A.store.flush();
-  await sleep(10);
+  await sleep(8);
   A.state.tasks.push({ id: 'TSK-0002', title: 'أثناء الرفع' });
   A.store.queue(A.state);
   await p;
@@ -229,15 +305,12 @@ async function test3() {
 }
 
 /* ============================================================
-   الاختبار 4: الشبكة تنقطع في منتصف الدفعة
+   4) الشبكة تنقطع في منتصف الدفعة
    ============================================================ */
 async function test4() {
-  const db = makeDb();
-  const UID = 'uid-4'; db.__uid = UID;
-  const storage = makeStorage();
-  const A = makeSandbox(db, storage);
-  A.state = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'مهمة' }] });
-  A.store.uid = UID; A.store.ready = true; A.store._synced = { meta: {}, cols: {} };
+  const db = makeDb(); const UID = await useUid(db, 'uid-4');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [{ id: 'TSK-0001', title: 'مهمة' }] });
   db.failNext(1);
   A.store.queue(A.state);
   await A.store.flush();
@@ -247,48 +320,48 @@ async function test4() {
   const saved = db.get('tasks', 'TSK-0001');
   check('4. انقطاع الشبكة: فشل معلن، علامة تعليق، ثم نجاح',
     failedState === 'failed' && pendingMarked && saved && saved.title === 'مهمة',
-    'status=' + failedState + ' pending=' + pendingMarked + ' saved=' + !!(saved));
+    'status=' + failedState + ' pending=' + pendingMarked + ' saved=' + !!saved);
 }
 
 /* ============================================================
-   الاختبار 5: إغلاق الصفحة بعد فشل الرفع
+   5) إغلاق الصفحة بعد فشل الرفع
    ============================================================ */
 async function test5() {
-  const db = makeDb();
-  const UID = 'uid-5'; db.__uid = UID;
+  const db = makeDb(); const UID = await useUid(db, 'uid-5');
+  const meta = await seedMeta(db, UID);
   const storage = makeStorage();
-  const A = makeSandbox(db, storage);
-  A.state = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'لم تُرفع' }] });
-  A.store.uid = UID; A.store.ready = true; A.store._synced = { meta: {}, cols: {} };
+  const A = boot(db, UID, meta, storage, { tasks: [{ id: 'TSK-0001', title: 'لم تُرفع' }] });
   db.failNext(1);
   A.store.queue(A.state);
   await A.store.flush();
-  /* الصفحة تُغلق: نحفظ الكاش كما يفعل NX.save ثم نفتح نسخة جديدة بنفس التخزين */
   storage.setItem('nexus.state', JSON.stringify(A.state));
   const B = makeSandbox(db, storage);
-  const cloud = { owner: { name: 'إياد', uid: UID, email: 'x@y.z' }, settings: {}, director: {}, tasks: [] };
+  const cloud = { owner: clone(meta.owner), settings: clone(meta.settings), director: clone(meta.director), schema: 1, tasks: [] };
   B.state = B.store.reconcile(JSON.parse(storage.getItem('nexus.state')), cloud);
-  B.store.uid = UID; B.store.ready = true; B.store._synced = { meta: {}, cols: {} };
+  B.store.uid = UID; B.store.ready = true;
+  B.store._synced = { meta: clone(meta), cols: {} };
   B.store.queue(B.state);
   await B.__flushAll();
   const saved = db.get('tasks', 'TSK-0001');
-  check('5. إغلاق الصفحة بعد فشل الرفع: التغيير يبقى ويُرفع لاحقًا', !!saved && saved.title === 'لم تُرفع');
+  check('5. إغلاق الصفحة بعد فشل الرفع: التغيير يبقى ويُرفع لاحقًا', !!saved && saved.title === 'لم تُرفع', saved && saved.title);
 }
 
 /* ============================================================
-   الاختبار 6: دخول جهاز ثانٍ بينما الأول لم يرفع
+   6) دخول جهاز ثانٍ بينما الأول لم يرفع
    ============================================================ */
 async function test6() {
-  const db = makeDb();
-  const UID = 'uid-6'; db.__uid = UID;
-  db.seed('tasks', 'TSK-0009', { id: 'TSK-0009', title: 'من السحابة', _updAt: '2026-01-02T00:00:00.000Z' });
+  const db = makeDb(); const UID = await useUid(db, 'uid-6');
+  const meta = await seedMeta(db, UID);
+  const remote = { id: 'TSK-0009', title: 'من السحابة', _rev: 1, _updAt: '2026-01-02T00:00:00.000Z', _by: 'dev-a' };
+  await db.seed('tasks', 'TSK-0009', remote);
   const storage = makeStorage();
-  storage.setItem('nexus.pending.v1', JSON.stringify({ uid: UID, at: '2026-01-03T00:00:00.000Z' }));
-  const local = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'محلي غير مرفوع' }] });
+  storage.setItem('nexus.pending.v2', JSON.stringify({ uid: UID, at: '2026-01-03T00:00:00.000Z', ops: [] }));
   const B = makeSandbox(db, storage);
-  const cloud = { owner: { name: 'إياد', uid: UID }, settings: {}, director: {}, tasks: [db.get('tasks', 'TSK-0009')] };
-  const merged = B.store.reconcile(local, cloud);
-  B.state = merged; B.store.uid = UID; B.store.ready = true; B.store._synced = { meta: {}, cols: {} };
+  const local = stateWith(meta, { tasks: [{ id: 'TSK-0001', title: 'محلي غير مرفوع' }] });
+  const cloud = { owner: clone(meta.owner), settings: clone(meta.settings), director: clone(meta.director), schema: 1, tasks: [clone(remote)] };
+  B.state = B.store.reconcile(local, cloud);
+  B.store.uid = UID; B.store.ready = true;
+  B.store._synced = { meta: clone(meta), cols: { tasks: [clone(remote)] } };
   B.store.queue(B.state);
   await B.__flushAll();
   const ids = db.all('tasks').map((t) => t.id).sort().join(',');
@@ -297,13 +370,14 @@ async function test6() {
 }
 
 /* ============================================================
-   الاختبار 7: ترحيل يفشل في المنتصف ثم يُعاد
+   7) ترحيل يفشل في المنتصف ثم يُعاد
    ============================================================ */
 async function test7() {
-  const db = makeDb();
-  const UID = 'uid-7'; db.__uid = UID;
-  const legacy = stateWith(UID, { tasks: [{ id: 'TSK-0001', title: 'قديم' }] });
+  const db = makeDb(); const UID = await useUid(db, 'uid-7');
+  const meta = await seedMeta(db, UID);
+  const legacy = stateWith(meta, { tasks: [{ id: 'TSK-0001', title: 'قديم' }] });
   db.data.set('companies/' + UID, clone({ state: legacy, email: 'x@y.z' }));
+  db.data.delete('companies/' + UID + '/data/meta');
   const storage = makeStorage();
   const A = makeSandbox(db, storage);
   db.failNext(1);
@@ -319,21 +393,230 @@ async function test7() {
     'firstFailed=' + firstFailed + ' legacyKept=' + legacyStillThere + ' migrated=' + migratedTasks.join(','));
 }
 
+/* ============================================================
+   8) تعارض ثم تعديل مرة أخرى: نسخة السيرفر لا تُدهس
+   ============================================================ */
+async function test8() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-8');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  const B = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  B.store._synced.cols.tasks = [clone(base)];
+  A.state.tasks[0].title = 'تعديل أ';
+  B.state.tasks[0].title = 'تعديل ب';
+  await A.__flushAll();
+  await B.__flushAll();
+  const afterConflict = db.get('tasks', 'TSK-0001').title;
+  /* محاولة رفع أخرى بدون أي تعديل جديد: يجب ألا يُرسل شيء */
+  await B.__flushAll();
+  const afterSecondFlush = db.get('tasks', 'TSK-0001').title;
+  /* تعديل جديد متعمّد على النسخة الحيّة: كتابة مشروطة عادية */
+  B.state.tasks[0].title = 'تعديل ب2';
+  await B.__flushAll();
+  const afterEdit = db.get('tasks', 'TSK-0001');
+  check('8. تعارض ثم إعادة رفع لا تدهس نسخة السيرفر',
+    afterConflict === 'تعديل أ' && afterSecondFlush === 'تعديل أ',
+    'بعد التعارض=' + afterConflict + ' بعد الرفع الثاني=' + afterSecondFlush);
+  check('8ب. التعديل المتعمّد بعد التعارض يُكتب بمراجعة جديدة لا دهسًا',
+    afterEdit.title === 'تعديل ب2' && afterEdit._rev === 3 && B.store.conflicts.length === 1,
+    'title=' + afterEdit.title + ' rev=' + afterEdit._rev + ' conflicts=' + B.store.conflicts.length);
+}
+
+/* ============================================================
+   9) جهازان يقرآن نفس المراجعة ويكتبان معًا
+   ============================================================ */
+async function test9() {
+  const db = makeDb({ txDelay: 15 }); const UID = await useUid(db, 'uid-9');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  const B = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  B.store._synced.cols.tasks = [clone(base)];
+  A.state.tasks[0].title = 'من أ';
+  B.state.tasks[0].title = 'من ب';
+  await Promise.all([A.__flushAll(), B.__flushAll()]);
+  const server = db.get('tasks', 'TSK-0001');
+  const totalConflicts = A.store.conflicts.length + B.store.conflicts.length;
+  const winner = server.title;
+  const loser = winner === 'من أ' ? B : A;
+  const keptBoth = loser.store.conflicts.some((c) => c.local && c.remote && c.local.title !== c.remote.title);
+  check('9. كتابة متزامنة من نفس المراجعة: فائز واحد وتعارض محفوظ للآخر',
+    (winner === 'من أ' || winner === 'من ب') && server._rev === 2 && totalConflicts === 1 && keptBoth,
+    'server=' + winner + ' rev=' + server._rev + ' conflicts=' + totalConflicts + ' keptBoth=' + keptBoth);
+}
+
+/* ============================================================
+   10) حذف بينما جهاز آخر يعدّل
+   ============================================================ */
+async function test10() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-10');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  const B = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  B.store._synced.cols.tasks = [clone(base)];
+  A.state.tasks[0].title = 'عُدّلت للتو';
+  await A.__flushAll();
+  B.state.tasks = [];
+  await B.__flushAll();
+  const server = db.get('tasks', 'TSK-0001');
+  const cnf = B.store.conflicts[0];
+  check('10. حذف قديم على مستند عُدّل = تعارض لا حذف',
+    !!server && server.title === 'عُدّلت للتو' && !!cnf && cnf.kind === 'stale-delete' && cnf.local === null,
+    'server=' + (server && server.title) + ' kind=' + (cnf && cnf.kind) + ' local=' + (cnf && String(cnf.local)));
+  check('10ب. المستند يعود ظاهرًا على جهاز الحذف بدل أن يختفي', (B.state.tasks || []).length === 1, 'tasks=' + (B.state.tasks || []).length);
+}
+
+/* ============================================================
+   11) تحديث من جهاز آخر أثناء مهلة الحفظ (debounce)
+   ============================================================ */
+async function test11() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-11');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  A.state.tasks[0].title = 'تعديل محلي لم يُرفع بعد';
+  A.store.queue(A.state);                       /* داخل مهلة الـ600ms */
+  const remote = { id: 'TSK-0001', title: 'تعديل الجهاز الآخر', _rev: 2, _updAt: '2026-01-01T01:00:00.000Z', _by: 'dev-other' };
+  A.store.applyRemote('tasks', 'TSK-0001', remote);
+  const cnf = A.store.conflicts[0];
+  const serverBefore = db.get('tasks', 'TSK-0001');
+  await A.__flushAll();
+  const serverAfter = db.get('tasks', 'TSK-0001');
+  check('11. تحديث بعيد أثناء مهلة الحفظ = تعارض لا دهس',
+    !!cnf && cnf.local.title === 'تعديل محلي لم يُرفع بعد' && A.state.tasks[0].title === 'تعديل الجهاز الآخر',
+    'kind=' + (cnf && cnf.kind) + ' live=' + A.state.tasks[0].title);
+  check('11ب. لا كتابة محلية تُرسل بعد هذا التعارض',
+    serverBefore.title === 'الأصل' && serverAfter.title === 'الأصل' && serverAfter._rev === 1,
+    'before=' + serverBefore.title + ' after=' + serverAfter.title + ' rev=' + serverAfter._rev);
+}
+
+/* ============================================================
+   12) تعارض على مستند الإعدادات (metadata)
+   ============================================================ */
+async function test12() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-12');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta, makeStorage());
+  const B = boot(db, UID, meta, makeStorage());
+  A.state.settings.theme = 'dark';
+  B.state.settings.theme = 'light';
+  await A.__flushAll();
+  await B.__flushAll();
+  const server = db.get('meta');
+  const cnf = B.store.conflicts[0];
+  check('12. تعارض الإعدادات: السحابة هي الحيّة ونسختك محفوظة',
+    server.settings.theme === 'dark' && B.state.settings.theme === 'dark' && !!cnf && cnf.col === 'meta' && cnf.local.settings.theme === 'light',
+    'server=' + server.settings.theme + ' live=' + B.state.settings.theme + ' conflict=' + !!cnf);
+}
+
+/* ============================================================
+   13) كتابة تنتهي مهلتها ثم تنجح فعلًا: لا تطبيق مزدوج
+   ============================================================ */
+async function test13() {
+  const db = makeDb({ txDelay: 60 }); const UID = await useUid(db, 'uid-13');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [{ id: 'TSK-0001', title: 'بطيئة' }] });
+  if (REAL) { db.__dropOnce = true; A.store.COMMIT_TIMEOUT = 10000; }
+  else A.store.COMMIT_TIMEOUT = 30;
+  A.store.queue(A.state);
+  await A.store.flush();
+  const midStatus = A.store.status;
+  for (let i = 0; i < 20 && A.store.status !== 'synced'; i++) { await sleep(40); await A.store.flush(); }
+  const server = db.get('tasks', 'TSK-0001');
+  check('13. مهلة الكتابة ليست دليل توقف: تحقّق ثم تطبيق واحد فقط',
+    !!server && server.title === 'بطيئة' && server._rev === 1 && A.store.conflicts.length === 0 && A.store.status === 'synced',
+    'mid=' + midStatus + ' rev=' + (server && server._rev) + ' conflicts=' + A.store.conflicts.length + ' final=' + A.store.status);
+}
+
+/* ============================================================
+   14) تعارض محسوم على جهاز يظهر محسومًا على الآخر
+   ============================================================ */
+async function test14() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-14');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  const B = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  B.store._synced.cols.tasks = [clone(base)];
+  A.state.tasks[0].title = 'تعديل أ';
+  B.state.tasks[0].title = 'تعديل ب';
+  await A.__flushAll();
+  await B.__flushAll();
+  await A.store.loadConflicts();
+  const open = A.store.unresolved()[0];
+  await A.store.resolveKeepCloud(open);
+  await B.store.loadConflicts();
+  const onB = B.store.conflicts.filter((c) => c.id === open.id)[0];
+  if (REAL && !onB) console.log('[dbg] A.conflicts=', A.store.conflicts.map((c) => c.id + ':' + c.status + ':' + c.col).join(' | '), ' B.conflicts=', B.store.conflicts.map((c) => c.id + ':' + c.status + ':' + c.col).join(' | '));
+  check('14. حلّ التعارض على جهاز يظهر على الجهاز الآخر',
+    !!onB && onB.status === 'resolved' && onB.resolution === 'keep-cloud' && B.store.unresolved().length === 0,
+    'status=' + (onB && onB.status) + ' open=' + B.store.unresolved().length);
+}
+
+/* ============================================================
+   15) مسح تخزين المتصفح بعد تعارض: يُستعاد من السحابة
+   ============================================================ */
+async function test15() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-15');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  const B = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  B.store._synced.cols.tasks = [clone(base)];
+  A.state.tasks[0].title = 'تعديل أ';
+  B.state.tasks[0].title = 'تعديل ب';
+  await A.__flushAll();
+  await B.__flushAll();
+  /* تخزين المتصفح يُمحى بالكامل ثم يُفتح التطبيق من جديد */
+  const C = makeSandbox(db, makeStorage());
+  C.store.uid = UID; C.store.ready = true;
+  await C.store.loadConflicts();
+  const cnf = C.store.conflicts[0];
+  check('15. تعارض بعد مسح التخزين يُستعاد من السحابة بنسختيه',
+    !!cnf && cnf.local.title === 'تعديل ب' && cnf.remote.title === 'تعديل أ' && C.store.unresolved().length === 1,
+    'conflicts=' + C.store.conflicts.length + ' local=' + (cnf && cnf.local && cnf.local.title));
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15];
+let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
+if (REAL) {
+  const user = await createTestUser();
+  REAL_UID = user.uid;
+  REAL_DB = new RealFirestore(user.idToken, user.uid);
+  REAL_DB.__uid = user.uid;
+  console.log('Firestore حقيقي — حساب اختبار مؤقت: ' + user.email + ' (' + user.uid + ')');
+  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
+  globalThis.__REAL_USER = user;
+}
+const chosen = only ? tests.filter((t, i) => only.includes(i + 1)) : tests;
 let failures = 0;
-for (const t of tests) {
-  try {
-    await t();
-  } catch (e) {
-    failures++;
-    check(t.name + ' — انهار', false, e && e.message);
-  }
+for (const t of chosen) {
+  try { await t(); } catch (e) { failures++; check(t.name + ' — انهار', false, e && e.message); }
 }
 const failed = results.filter((r) => !r.pass);
 console.log('\n' + (results.length - failed.length) + '/' + results.length + ' اختبار ناجح');
 if (failed.length) {
   console.log('فشل:');
   failed.forEach((f) => console.log(' - ' + f.name + (f.detail ? ' :: ' + f.detail : '')));
-  process.exit(1);
 }
+if (REAL && globalThis.__REAL_USER) {
+  const cleaned = await REAL_DB.clearCompany().catch(() => false);
+  const gone = await deleteTestUser(globalThis.__REAL_USER).catch(() => false);
+  console.log('تنظيف: بيانات الشركة=' + (cleaned ? 'محذوفة' : 'تعذّر') + ' · حساب الاختبار=' + (gone ? 'محذوف' : 'تعذّر'));
+}
+process.exit(failed.length ? 1 : 0);

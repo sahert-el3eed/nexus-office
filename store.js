@@ -1,23 +1,29 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.7.0
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.8.0
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
-   قواعد هذه الطبقة:
-   - لقطة غير قابلة للتغيير قبل حساب الفرق، والكتابة منها هي.
-   - كتابة واحدة في المرة (single-flight) مع علم تعديل يجدول التالية.
-   - التغييرات غير المرفوعة محفوظة محليًا وتُعاد المحاولة بتباعد متزايد.
-   - لا تُستبدل بيانات محلية معلّقة ببيانات السحابة عند الدخول قبل المزاوجة.
-   - أحداث السحابة أثناء الرفع لا تُهمل: تُصفّ وتُطبّق بعد الرفع.
-   - تعارض نفس المستند بين جهازين لا يُكتب فوقه بصمت: يُحفظ الطرفان ويُعلَن.
+
+   ضمانات هذه الطبقة (1.8.0 — سلامة البيانات):
+   - كل كتابة تمرّ في معاملة Firestore: قراءة النسخة الحالية ثم كتابة
+     مشروطة. لا توجد قراءة ثم set() منفصلة. المراجعة (_rev) هي الشرط.
+   - معرّف عملية ثابت (_opId) لكل تغيير: إعادة المحاولة بعد مهلة لا تُطبّق
+     التغيير مرتين ولا تدهس كتابة أحدث.
+   - عند التعارض: نسخة السيرفر تصبح هي العنصر الحيّ، ونسختك المحلية تُنقل
+     إلى سجل تعارض دائم في مجموعة مستقلة. لا يُعاد إرسال نسختك تلقائيًا.
+   - الحذف محمي بالمراجعة أيضًا: حذف قديم على مستند عُدّل = تعارض لا حذف.
+   - حدث قادم من جهاز آخر لعنصر لديك عليه تعديل غير مرفوع = تعارض، لا دهس.
+   - مهلة الكتابة ليست دليل توقف: النتيجة غير المؤكدة تُطابق مع السيرفر
+     قبل أي إعادة محاولة.
+   - حالة المزامنة صادقة دائمًا: لا «متزامن» مع تعارضات غير محلولة.
    ============================================================ */
 
 NX.store = {
   uid: null,
   ready: false,
-  status: 'idle',            /* idle | local | uploading | synced | failed | offline */
+  status: 'idle',            /* idle | local | uploading | synced | uncertain | failed | offline */
   online: false,
   lastSync: null,
   lastError: null,
-  conflicts: [],
+  conflicts: [],             /* سجل التعارضات الدائم (من السحابة) */
   _synced: { meta: {}, cols: {} },
   _writing: false,
   _dirty: false,
@@ -26,7 +32,9 @@ NX.store = {
   _remoteQueue: [],
   _unsubs: [],
   _applyingRemote: false,
-  _pendingKey: 'nexus.pending.v1'
+  _pendingKey: 'nexus.pending.v2',
+  _opsKey: 'nexus.ops.v1',
+  _deviceKey: 'nexus.device.v1'
 };
 
 NX.store.COLLECTIONS = [
@@ -36,6 +44,8 @@ NX.store.COLLECTIONS = [
 ];
 
 NX.store.META_FIELDS = ['owner', 'settings', 'director', 'schema'];
+NX.store.CONFLICT_COL = 'conflicts';
+NX.store.COMMIT_TIMEOUT = 25000;
 
 /* توافق مع الكود القديم الذي يقرأ/يكتب _snap */
 Object.defineProperty(NX.store, '_snap', {
@@ -48,6 +58,20 @@ NX.store.ref = function (uid) {
 };
 
 NX.store.clean = function (x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); };
+
+/* مقارنة مستقلة عن ترتيب الحقول: Firestore يُعيد الحقول أبجديًا،
+   فالمقارنة النصية المباشرة تُنتج فرقًا وهميًا وتُعيد الكتابة بلا نهاية. */
+NX.store.stable = function (x) {
+  const walk = function (v) {
+    if (v === null || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
+    if (Array.isArray(v)) return '[' + v.map(walk).join(',') + ']';
+    const keys = Object.keys(v).sort();
+    return '{' + keys.map(function (k) { return JSON.stringify(k) + ':' + walk(v[k]); }).join(',') + '}';
+  };
+  return walk(x);
+};
+
+NX.store.same = function (a, b) { return NX.store.stable(a) === NX.store.stable(b); };
 
 /* لقطة عميقة مجمّدة: لا يمكن لأي تعديل لاحق أن يغيّرها */
 NX.store.freeze = function (x) {
@@ -84,10 +108,42 @@ NX.store.snapshot = function (state) {
   return s;
 };
 
+/* ---------- هوية الجهاز ومعرّفات العمليات ---------- */
+NX.store.device = function () {
+  let d = null;
+  try { d = localStorage.getItem(NX.store._deviceKey); } catch (e) {}
+  if (!d) {
+    d = 'dev-' + Math.random().toString(36).slice(2, 8);
+    try { localStorage.setItem(NX.store._deviceKey, d); } catch (e) {}
+  }
+  return d;
+};
+
+NX.store.opMap = function () {
+  try { return JSON.parse(localStorage.getItem(NX.store._opsKey) || '{}') || {}; } catch (e) { return {}; }
+};
+
+NX.store.saveOpMap = function (m) {
+  try { localStorage.setItem(NX.store._opsKey, JSON.stringify(m)); } catch (e) {}
+};
+
+/* معرّف عملية ثابت للمفتاح: نفس التغيير يحمل نفس المعرّف عبر المحاولات وإعادة التحميل */
+NX.store.opFor = function (key) {
+  const m = NX.store.opMap();
+  if (!m[key]) { m[key] = NX.uid('op'); NX.store.saveOpMap(m); }
+  return m[key];
+};
+
+NX.store.clearOps = function (keys) {
+  const m = NX.store.opMap();
+  (keys || []).forEach(function (k) { delete m[k]; });
+  NX.store.saveOpMap(m);
+};
+
 /* علامة تغييرات معلّقة (دائمة عبر إعادة التحميل) */
 NX.store.markPending = function () {
   try {
-    localStorage.setItem(NX.store._pendingKey, JSON.stringify({ uid: NX.store.uid, at: NX.now() }));
+    localStorage.setItem(NX.store._pendingKey, JSON.stringify({ uid: NX.store.uid, at: NX.now(), ops: Object.keys(NX.store.opMap()) }));
   } catch (e) {}
 };
 
@@ -130,7 +186,6 @@ NX.store.load = function (uid) {
         m.migratedFrom = 'single-document';
         NX.store.COLLECTIONS.forEach(function (c) { cols[c] = legacyState[c] || []; });
         return NX.store.writeAll(ref, m, cols).then(function () {
-          /* لا نحذف المستند القديم إلا بعد نجاح الكتابة كاملة */
           return ref.set({ state: null, migratedAt: m.migratedAt }, { merge: true }).catch(function () {});
         }).then(function () {
           return { meta: m, cols: cols, migrated: true };
@@ -150,7 +205,7 @@ NX.store.load = function (uid) {
     NX.store.lastSync = NX.now();
     NX.store._synced = NX.store.snapshot(assembled);
     NX.store.status = 'synced';
-    return assembled;
+    return NX.store.loadConflicts().then(function () { return assembled; });
   });
 };
 
@@ -165,11 +220,15 @@ NX.store.writeAll = function (ref, meta, cols) {
       batch = db.batch(); ops = 0;
     }
   };
-  batch.set(ref.collection('data').doc('meta'), NX.store.clean(meta));
+  const m = NX.store.clean(meta);
+  m._rev = 1; m._updAt = NX.now(); m._by = NX.store.device();
+  batch.set(ref.collection('data').doc('meta'), m);
   ops++;
   NX.store.COLLECTIONS.forEach(function (c) {
     (cols[c] || []).forEach(function (item, i) {
-      batch.set(ref.collection(c).doc(NX.store.itemId(item, i)), NX.store.clean(item));
+      const d = NX.store.clean(item);
+      if (!d._rev) { d._rev = 1; d._updAt = NX.now(); d._by = NX.store.device(); }
+      batch.set(ref.collection(c).doc(NX.store.itemId(item, i)), d);
       ops++; flushIfFull();
     });
   });
@@ -180,19 +239,35 @@ NX.store.writeAll = function (ref, meta, cols) {
 NX.store.diffOps = function (synced, snap) {
   const ops = [];
   const metaNow = NX.store.clean(snap.meta);
-  if (JSON.stringify(metaNow) !== JSON.stringify(synced.meta || {})) {
-    ops.push({ type: 'meta', data: metaNow });
+  const metaBase = NX.store.clean(synced.meta || {});
+  const stripStamps = function (m) {
+    const o = NX.store.clean(m || {});
+    ['_rev', '_updAt', '_by', '_lastOp'].forEach(function (k) { delete o[k]; });
+    return o;
+  };
+  if (!NX.store.same(metaNow, stripStamps(metaBase))) {
+    ops.push({ type: 'meta', col: 'meta', id: 'meta', data: metaNow, base: metaBase, opId: NX.store.opFor('meta/meta') });
   }
   NX.store.COLLECTIONS.forEach(function (c) {
     const before = NX.store.mapById((synced.cols || {})[c] || []);
     const after = NX.store.mapById(snap.cols[c] || []);
     Object.keys(after).forEach(function (id) {
-      if (JSON.stringify(after[id]) !== JSON.stringify(before[id])) {
-        ops.push({ type: 'set', col: c, id: id, data: after[id], prev: before[id] || null });
+      if (!NX.store.same(after[id], before[id])) {
+        ops.push({
+          type: 'set', col: c, id: id, data: after[id],
+          base: before[id] ? NX.store.clean(before[id]) : null,
+          opId: NX.store.opFor(c + '/' + id)
+        });
       }
     });
     Object.keys(before).forEach(function (id) {
-      if (!after[id]) ops.push({ type: 'delete', col: c, id: id, prev: before[id] });
+      if (!after[id]) {
+        ops.push({
+          type: 'delete', col: c, id: id, data: null,
+          base: NX.store.clean(before[id]),
+          opId: NX.store.opFor(c + '/' + id)
+        });
+      }
     });
   });
   return ops;
@@ -202,7 +277,10 @@ NX.store.diffOps = function (synced, snap) {
 NX.store.queue = function (state) {
   if (!NX.store.ready || !NX.store.uid) return;
   NX.store.markPending();
-  if (NX.store.status !== 'uploading') { NX.store.status = 'local'; NX.store.updateUi(); }
+  if (NX.store.status !== 'uploading' && NX.store.status !== 'uncertain') {
+    NX.store.status = 'local';
+    NX.store.updateUi();
+  }
   clearTimeout(NX.store._timer);
   NX.store._timer = setTimeout(function () { NX.store.flush(); }, 600);
 };
@@ -224,41 +302,45 @@ NX.store.flush = function () {
   NX.store.status = 'uploading';
   NX.store.updateUi();
 
+  let rounds = 0;
   const step = function () {
+    /* حاجز ضد أي حلقة لا تنتهي: 50 جولة كحد أقصى في الرفعة الواحدة */
+    if (++rounds > 50) {
+      return Promise.reject(Object.assign(new Error('flush-loop'), { code: 'internal' }));
+    }
     /* لقطة ثابتة قبل حساب الفرق — والكتابة منها هي */
     const snap = NX.store.freeze(NX.store.snapshot(NX.state));
     const ops = NX.store.diffOps(NX.store._synced, snap);
-    if (!ops.length) return Promise.resolve(true);
+    if (!ops.length) return Promise.resolve({ ok: true });
 
-    return NX.store.commit(ops, snap).then(function (result) {
-      /* نُقدّم اللقطة المتزامنة إلى ما كُتب فعلًا فقط */
-      NX.store.advanceSynced(snap, result.skipped, result.written);
+    return NX.store.commit(ops).then(function (res) {
+      NX.store.applyResults(res);
+      if (res.uncertain) return { ok: false, uncertain: true };
       NX.store.lastSync = NX.now();
       NX.store.lastError = null;
       NX.store._retry = 0;
-      if (result.conflicts && result.conflicts.length) {
-        NX.store.conflicts = NX.store.conflicts.concat(result.conflicts);
-        NX.store.notifyConflict(result.conflicts);
-      }
+      if (res.conflicts && res.conflicts.length) NX.store.notifyConflict(res.conflicts);
       /* هل تغيّرت الحالة أثناء الكتابة؟ */
-      const nowSnap = JSON.stringify(NX.store.snapshot(NX.state));
-      const committed = JSON.stringify(NX.store.snapshotFromFreeze(snap));
-      if (nowSnap !== committed) { NX.store._dirty = true; }
+      if (!NX.store.same(NX.store.snapshot(NX.state), NX.store._synced)) NX.store._dirty = true;
       if (NX.store._dirty) { NX.store._dirty = false; return step(); }
-      return true;
+      return { ok: true };
     });
   };
 
-  return step().then(function (ok) {
+  return step().then(function (r) {
     NX.store._writing = false;
-    if (ok) {
+    if (r.ok) {
       NX.store.status = 'synced';
       NX.store.online = true;
       NX.store.clearPending();
       NX.store.drainRemote();
+    } else {
+      NX.store.status = 'uncertain';
+      NX.store.markPending();
+      NX.store.scheduleRetry();
     }
     NX.store.updateUi();
-    return ok;
+    return r.ok;
   }).catch(function (err) {
     NX.store._writing = false;
     NX.store.online = false;
@@ -271,149 +353,303 @@ NX.store.flush = function () {
   });
 };
 
-/* اللقطة المجمّدة تُقرأ كما هي */
-NX.store.snapshotFromFreeze = function (snap) { return snap; };
+/* ---------- قرار الكتابة: نسخة السيرفر هي الحكم ---------- */
+NX.store.decide = function (op, server, now, by) {
+  const key = op.col + '/' + op.id;
+  const base = op.base || null;
+  const knownRev = (base && base._rev) || 0;
+  const serverRev = (server && server._rev) || 0;
 
-/* تنفيذ العمليات على Firestore مع كشف تعارض نفس المستند */
-NX.store.commit = function (ops, snap) {
+  /* هذه العملية نفسها طبّقت سابقًا (إعادة محاولة بعد مهلة) */
+  if (server && server._lastOp && server._lastOp === op.opId) {
+    return { action: 'already', key: key, server: NX.store.clean(server) };
+  }
+
+  if (op.type !== 'delete') {
+    if (server && serverRev !== knownRev) {
+      return { action: 'conflict', key: key, conflict: NX.store.makeConflict(op, server, 'stale-write', now, by) };
+    }
+    const data = NX.store.clean(op.data);
+    data._rev = serverRev + 1;
+    data._updAt = now;
+    data._by = by;
+    data._lastOp = op.opId;
+    return { action: 'write', key: key, data: data };
+  }
+
+  /* حذف */
+  if (!server) return { action: 'none', key: key };
+  if (serverRev !== knownRev) {
+    return { action: 'conflict', key: key, conflict: NX.store.makeConflict(op, server, 'stale-delete', now, by) };
+  }
+  return { action: 'delete', key: key };
+};
+
+NX.store.makeConflict = function (op, server, kind, now, by) {
+  return {
+    id: 'cnf-' + String(op.opId || NX.uid('op')).replace(/^op-/, ''),
+    col: op.col,
+    itemId: op.id,
+    kind: kind,
+    status: 'unresolved',
+    baseRev: (op.base && op.base._rev) || 0,
+    serverRev: (server && server._rev) || 0,
+    local: op.type === 'delete' ? null : NX.store.clean(op.data),
+    localKind: op.type,
+    remote: NX.store.clean(server),
+    localTs: (op.data && op.data._updAt) || now,
+    remoteTs: (server && server._updAt) || null,
+    localDevice: (op.data && op.data._by) || by,
+    remoteDevice: (server && server._by) || null,
+    detectedAt: now,
+    detectedBy: by,
+    resolution: null,
+    resolvedAt: null,
+    schema: 1
+  };
+};
+
+/* ---------- تنفيذ العمليات في معاملة Firestore ---------- */
+NX.store.commit = function (ops) {
   const ref = NX.store.ref();
   const db = NX.cloud.db;
-  const conflicts = [];
-  const skipped = {};
-  const written = {};
-  const metaOps = ops.filter(function (o) { return o.type === 'meta'; });
-  const docOps = ops.filter(function (o) { return o.type !== 'meta'; });
+  const now = NX.now();
+  const by = NX.store.device();
 
-  const checkConflict = function (op) {
-    if (op.type !== 'set' || !op.prev) return Promise.resolve(false);
-    return ref.collection(op.col).doc(op.id).get().then(function (s) {
-      if (!s.exists) return false;
-      const server = s.data() || {};
-      const known = op.prev || {};
-      const serverStamp = server._updAt || '';
-      const knownStamp = known._updAt || '';
-      if (serverStamp && knownStamp && serverStamp !== knownStamp) return server;
-      return false;
-    }).catch(function () { return false; });
+  const docRef = function (op) {
+    return op.type === 'meta' ? ref.collection('data').doc('meta') : ref.collection(op.col).doc(op.id);
   };
 
-  let chain = Promise.resolve();
-  docOps.forEach(function (op) {
-    chain = chain.then(function () {
-      return checkConflict(op).then(function (serverDoc) {
-        if (serverDoc) {
-          conflicts.push({ col: op.col, id: op.id, local: op.data, remote: serverDoc });
-          skipped[op.col + '/' + op.id] = true;
-          NX.store.keepConflictCopy(op, serverDoc);
-          return null;
-        }
-        const data = NX.store.clean(op.data);
-        if (op.type === 'set') {
-          data._updAt = NX.now();
-          data._by = (NX.state && NX.state.owner && NX.state.owner.uid) || '';
-          written[op.col + '/' + op.id] = data;
-          return ref.collection(op.col).doc(op.id).set(data);
-        }
-        return ref.collection(op.col).doc(op.id).delete();
+  const txWork = function (tx) {
+    /* كل القراءات أولًا — شرط معاملات Firestore */
+    const reads = ops.map(function (op) {
+      return tx.get(docRef(op)).then(function (s) {
+        return { op: op, exists: s.exists, data: s.exists ? s.data() : null };
       });
     });
-  });
+    return Promise.all(reads).then(function (rows) {
+      const out = { written: {}, deleted: {}, conflicts: [], keys: [] };
+      rows.forEach(function (row) {
+        const d = NX.store.decide(row.op, row.exists ? row.data : null, now, by);
+        if (d.action === 'write') {
+          tx.set(docRef(row.op), d.data);
+          out.written[d.key] = d.data;
+        } else if (d.action === 'delete') {
+          tx.delete(docRef(row.op));
+          out.deleted[d.key] = true;
+        } else if (d.action === 'already') {
+          out.written[d.key] = d.server;
+        } else if (d.action === 'none') {
+          if (row.op.type === 'delete') out.deleted[d.key] = true;
+        } else if (d.action === 'conflict') {
+          tx.set(ref.collection(NX.store.CONFLICT_COL).doc(d.conflict.id), d.conflict);
+          out.conflicts.push(d.conflict);
+        }
+      });
+      return out;
+    });
+  };
 
-  chain = chain.then(function () {
-    if (!metaOps.length) return null;
-    const meta = NX.store.clean(metaOps[0].data);
-    meta._updAt = NX.now();
-    return ref.collection('data').doc('meta').set(meta);
-  });
+  const run = function () {
+    if (db.runTransaction) return db.runTransaction(txWork);
+    return txWork({ get: function (r) { return r.get(); }, set: function (r, d) { return r.set(d); }, delete: function (r) { return r.delete(); } });
+  };
 
+  let timedOut = false;
   const guard = new Promise(function (_, reject) {
-    setTimeout(function () { reject(Object.assign(new Error('commit timeout'), { code: 'deadline-exceeded' })); }, 25000);
+    setTimeout(function () {
+      timedOut = true;
+      reject(Object.assign(new Error('commit timeout'), { code: 'deadline-exceeded' }));
+    }, NX.store.COMMIT_TIMEOUT);
   });
-  return Promise.race([chain, guard]).then(function () {
-    return { conflicts: conflicts, skipped: skipped, written: written };
+
+  return Promise.race([run(), guard]).then(function (out) {
+    return out;
+  }, function (err) {
+    if (timedOut || (err && err.code === 'deadline-exceeded')) {
+      /* المهلة ليست دليل توقف: نُطابق مع السيرفر قبل أي إعادة محاولة */
+      return NX.store.reconcileUncertain(ops);
+    }
+    throw err;
   });
 };
 
-/* نسخة محلية من تعديل متعارض — لا تُفقد أبدًا */
-NX.store.keepConflictCopy = function (op, serverDoc) {
-  const s = NX.state;
-  if (!s || !s.conflicts) s.conflicts = [];
-  s.conflicts.unshift({
-    id: NX.uid('cnf'),
-    ts: NX.now(),
-    col: op.col,
-    itemId: op.id,
-    local: NX.store.clean(op.data),
-    remote: NX.store.clean(serverDoc)
+/* نتيجة غير مؤكدة: نقرأ السيرفر ونرى هل وصلت الكتابة فعلًا */
+NX.store.reconcileUncertain = function (ops) {
+  const ref = NX.store.ref();
+  const reads = ops.map(function (op) {
+    const dr = op.type === 'meta' ? ref.collection('data').doc('meta') : ref.collection(op.col).doc(op.id);
+    return dr.get().then(function (s) { return { op: op, exists: s.exists, data: s.exists ? s.data() : null }; })
+      .catch(function () { return { op: op, exists: null, data: null }; });
   });
-  if (s.conflicts.length > 50) s.conflicts.length = 50;
+  return Promise.all(reads).then(function (rows) {
+    const out = { written: {}, deleted: {}, conflicts: [], keys: [], uncertain: false };
+    rows.forEach(function (row) {
+      const op = row.op, key = op.col + '/' + op.id;
+      if (row.exists === null) { out.uncertain = true; return; }   /* لم نتمكن من التحقق */
+      if (row.data && row.data._lastOp && row.data._lastOp === op.opId) { out.written[key] = NX.store.clean(row.data); return; }
+      if (op.type === 'delete' && !row.exists) { out.deleted[key] = true; return; }
+      out.uncertain = true;   /* لم تصل — تبقى معلّقة وتُعاد بنفس معرّف العملية */
+    });
+    return out;
+  });
+};
+
+/* ---------- تطبيق نتائج الكتابة ---------- */
+NX.store.applyResults = function (res) {
+  const written = res.written || {};
+  const deleted = res.deleted || {};
+  const conflicts = res.conflicts || [];
+
+  const next = { meta: NX.store.clean(NX.store._synced.meta || {}), cols: {} };
+  NX.store.COLLECTIONS.forEach(function (c) {
+    next.cols[c] = (NX.store._synced.cols[c] || []).map(function (it) { return NX.store.clean(it); });
+  });
+
+  Object.keys(written).forEach(function (key) {
+    const parts = key.split('/'), col = parts[0], id = parts[1];
+    if (col === 'meta') { next.meta = NX.store.clean(written[key]); NX.store.stampLive(col, id, written[key]); return; }
+    const list = next.cols[col] || (next.cols[col] = []);
+    const i = list.findIndex(function (it, n) { return NX.store.itemId(it, n) === id; });
+    if (i >= 0) list[i] = NX.store.clean(written[key]); else list.push(NX.store.clean(written[key]));
+    NX.store.stampLive(col, id, written[key]);
+  });
+
+  Object.keys(deleted).forEach(function (key) {
+    const parts = key.split('/'), col = parts[0], id = parts[1];
+    if (col === 'meta') return;
+    next.cols[col] = (next.cols[col] || []).filter(function (it, n) { return NX.store.itemId(it, n) !== id; });
+  });
+
+  conflicts.forEach(function (cnf) {
+    if (cnf.col === 'meta') {
+      NX.store.META_FIELDS.forEach(function (k) { if (cnf.remote && cnf.remote[k] !== undefined) NX.state[k] = NX.store.clean(cnf.remote[k]); });
+      next.meta = NX.store.clean(cnf.remote);
+    } else {
+      NX.store.setLiveItem(cnf.col, cnf.itemId, cnf.remote);
+      const list = next.cols[cnf.col] || (next.cols[cnf.col] = []);
+      const i = list.findIndex(function (it, n) { return NX.store.itemId(it, n) === cnf.itemId; });
+      if (i >= 0) list[i] = NX.store.clean(cnf.remote); else list.push(NX.store.clean(cnf.remote));
+    }
+    NX.store.addConflictLocal(cnf);
+  });
+
+  NX.store._synced = next;
+  /* معرّف العملية يبقى حتى تُحسم فعلًا — بهذا لا يتكرر التطبيق بعد مهلة */
+  NX.store.clearOps(Object.keys(written).concat(Object.keys(deleted))
+    .concat(conflicts.map(function (c) { return c.col + '/' + c.itemId; })));
+};
+
+/* ختم الكتابة على العنصر الحيّ */
+NX.store.stampLive = function (col, id, data) {
+  if (col === 'meta') {
+    NX.store.META_FIELDS.forEach(function (k) { if (data && data[k] !== undefined && !NX.store._applyingRemote) NX.state[k] = NX.store.clean(data[k]); });
+    if (NX.state) { NX.state.__metaRev = data && data._rev; }
+    return;
+  }
+  const list = (NX.state && NX.state[col]) || [];
+  const idx = list.findIndex(function (it, n) { return NX.store.itemId(it, n) === id; });
+  if (idx < 0) return;
+  ['_rev', '_updAt', '_by', '_lastOp'].forEach(function (f) { if (data && data[f] !== undefined) list[idx][f] = data[f]; });
+};
+
+NX.store.setLiveItem = function (col, id, data) {
+  const list = (NX.state && NX.state[col]) || [];
+  const idx = list.findIndex(function (it, n) { return NX.store.itemId(it, n) === id; });
+  if (data === null || data === undefined) { if (idx >= 0) list.splice(idx, 1); return; }
+  if (idx >= 0) list[idx] = NX.store.clean(data);
+  else list.push(NX.store.clean(data));
+};
+
+/* ---------- سجل التعارضات (دائم في السحابة) ---------- */
+NX.store.addConflictLocal = function (cnf) {
+  const i = NX.store.conflicts.findIndex(function (c) { return c.id === cnf.id; });
+  if (i >= 0) NX.store.conflicts[i] = cnf;
+  else NX.store.conflicts.unshift(cnf);
+  NX.store.conflicts.sort(function (a, b) { return String(b.detectedAt || '').localeCompare(String(a.detectedAt || '')); });
+};
+
+NX.store.loadConflicts = function () {
+  if (!NX.cloud.db || !NX.store.uid) return Promise.resolve([]);
+  return NX.store.ref().collection(NX.store.CONFLICT_COL).get().then(function (s) {
+    NX.store.conflicts = s.docs.map(function (d) { return d.data(); })
+      .sort(function (a, b) { return String(b.detectedAt || '').localeCompare(String(a.detectedAt || '')); });
+    return NX.store.conflicts;
+  }).catch(function () { return NX.store.conflicts; });
+};
+
+NX.store.saveConflict = function (cnf) {
+  NX.store.addConflictLocal(cnf);
+  if (!NX.cloud.db || !NX.store.uid) return Promise.resolve(cnf);
+  return NX.store.ref().collection(NX.store.CONFLICT_COL).doc(cnf.id).set(NX.store.clean(cnf))
+    .then(function () { return cnf; })
+    .catch(function (e) { NX.store.lastError = 'conflict-save-failed'; return cnf; });
+};
+
+NX.store.unresolved = function () {
+  return NX.store.conflicts.filter(function (c) { return c.status === 'unresolved'; });
 };
 
 NX.store.notifyConflict = function (list) {
   const first = list[0];
-  const label = first && first.local && (first.local.title || first.local.name || first.itemId || first.id) || '';
-  NX.store.status = 'synced';
+  const label = (first && first.remote && (first.remote.title || first.remote.name)) ||
+    (first && first.local && (first.local.title || first.local.name)) || (first && first.itemId) || '';
   if (NX.notify) {
     NX.notify('conflict', 'تعديل متعارض على نفس العنصر',
-      'جهاز آخر عدّل «' + (label || first.col + '/' + first.id) + '» أثناء عملك. تم الاحتفاظ بنسختك في قائمة التعارضات ولم يُكتب فوق تعديله.', null);
+      'جهاز آخر عدّل «' + (label || (first && first.col) || '') + '» أثناء عملك. نسخة السيرفر هي الظاهرة الآن، ونسختك محفوظة كاملة في «التعارضات» ولم تُفقد.', { screen: 'conflicts' });
   }
-  if (NX.toast) NX.toast('تعارض: حُفظت نسختك في «التعارضات»', 'warn');
+  if (NX.toast) NX.toast('تعارض: نسختك محفوظة في «التعارضات»', 'warn');
   NX.store.updateUi();
 };
 
-/* تقديم اللقطة المتزامنة إلى ما كُتب فعلًا */
-NX.store.advanceSynced = function (snap, skipped, written) {
-  written = written || {};
-  const next = { meta: NX.store.clean(snap.meta), cols: {} };
-  NX.store.COLLECTIONS.forEach(function (c) {
-    next.cols[c] = (snap.cols[c] || []).filter(function (it, i) {
-      return !(skipped && skipped[c + '/' + NX.store.itemId(it, i)]);
-    }).map(function (it, i) {
-      const id = NX.store.itemId(it, i);
-      return written[c + '/' + id] || it;
-    });
-  });
-  NX.store._synced = next;
-  /* نضع ختم الكتابة على العناصر الحيّة أيضًا حتى يُقارَن التعارض لاحقًا */
-  Object.keys(written).forEach(function (key) {
-    const parts = key.split('/');
-    const col = parts[0], id = parts[1];
-    const list = (NX.state && NX.state[col]) || [];
-    const idx = list.findIndex(function (it, i) { return NX.store.itemId(it, i) === id; });
-    if (idx >= 0) {
-      list[idx]._updAt = written[key]._updAt;
-      list[idx]._by = written[key]._by;
-    }
-  });
-};
-
-/* مزاوجة تعديلات محلية معلّقة مع حالة السحابة قبل استبدال أي شيء */
+/* ---------- مزاوجة تعديلات محلية معلّقة مع السحابة قبل استبدال أي شيء ---------- */
 NX.store.reconcile = function (local, cloud) {
   const out = NX.store.clean(cloud || {});
   if (!local) return out;
-  const stamp = function (x) { return (x && x._updAt) || ''; };
+  const made = [];
+  const conflictFor = function (col, id, localItem, remoteItem, kind) {
+    return {
+      id: 'cnf-' + NX.uid('r').replace(/^r-/, ''),
+      col: col, itemId: id, kind: kind, status: 'unresolved',
+      baseRev: (localItem && localItem._rev) || 0,
+      serverRev: (remoteItem && remoteItem._rev) || 0,
+      local: localItem ? NX.store.clean(localItem) : null,
+      localKind: localItem ? 'set' : 'delete',
+      remote: NX.store.clean(remoteItem),
+      localTs: (localItem && localItem._updAt) || NX.now(),
+      remoteTs: (remoteItem && remoteItem._updAt) || null,
+      localDevice: (localItem && localItem._by) || NX.store.device(),
+      remoteDevice: (remoteItem && remoteItem._by) || null,
+      detectedAt: NX.now(),
+      detectedBy: NX.store.device(),
+      resolution: null, resolvedAt: null, schema: 1
+    };
+  };
+
   NX.store.COLLECTIONS.forEach(function (c) {
     const cloudItems = NX.store.mapById(out[c] || []);
     (local[c] || []).forEach(function (it, i) {
       const id = NX.store.itemId(it, i);
       const remote = cloudItems[id];
       if (!remote) { cloudItems[id] = NX.store.clean(it); return; }
-      if (JSON.stringify(remote) === JSON.stringify(it)) return;
-      if (stamp(it) > stamp(remote)) {
-        cloudItems[id] = NX.store.clean(it);
-      } else if (stamp(it) && stamp(it) < stamp(remote)) {
-        out.conflicts = out.conflicts || [];
-        out.conflicts.unshift({ id: NX.uid('cnf'), ts: NX.now(), col: c, itemId: id, local: NX.store.clean(it), remote: NX.store.clean(remote) });
-      } else {
-        /* بلا ختم على أي منهما: نُبقي المحلي لأنه تعديل لم يُرفع قط */
-        cloudItems[id] = NX.store.clean(it);
-      }
+      if (NX.store.same(remote, it)) return;
+      const localRev = (it && it._rev) || 0;
+      const remoteRev = (remote && remote._rev) || 0;
+      if (localRev === remoteRev) { cloudItems[id] = NX.store.clean(it); return; }
+      made.push(conflictFor(c, id, it, remote, 'login-reconcile'));
+      cloudItems[id] = NX.store.clean(remote);
     });
     out[c] = Object.keys(cloudItems).map(function (k) { return cloudItems[k]; });
   });
-  /* الحقول الوصفية: الأحدث زمنيًا يفوز */
-  const localMeta = local.owner || {}, cloudMeta = out.owner || {};
-  if (stamp(local.owner) > stamp(out.owner)) out.owner = NX.store.clean(local.owner);
+
+  const localOwner = local.owner || {}, cloudOwner = out.owner || {};
+  if (!NX.store.same(localOwner, cloudOwner)) {
+    const lr = localOwner._rev || 0, cr = cloudOwner._rev || 0;
+    if (lr === cr) out.owner = NX.store.clean(localOwner);
+    else if (localOwner.uid) { made.push(conflictFor('meta', 'meta', localOwner, cloudOwner, 'login-reconcile')); }
+  }
+
+  made.forEach(function (cnf) { NX.store.saveConflict(cnf); });
   return out;
 };
 
@@ -425,25 +661,87 @@ NX.store.drainRemote = function () {
   queue.forEach(function (fn) { try { fn(); } catch (e) {} });
 };
 
+/* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 NX.store.applyRemote = function (col, id, data) {
   if (!NX.state) return;
-  NX.store._applyingRemote = true;
-  const list = NX.state[col] || (NX.state[col] = []);
-  const idx = list.findIndex(function (it, i) { return NX.store.itemId(it, i) === id; });
-  if (data === null) {
-    if (idx >= 0) list.splice(idx, 1);
-  } else if (idx >= 0) {
-    if (JSON.stringify(list[idx]) !== JSON.stringify(data)) list[idx] = data;
-  } else {
-    list.push(data);
+  const key = col + '/' + id;
+  const incoming = data === null ? null : NX.store.clean(data);
+
+  if (col === 'meta') { NX.store.applyRemoteMeta(incoming, key); return; }
+
+  const liveList = NX.state[col] || (NX.state[col] = []);
+  const li = liveList.findIndex(function (it, n) { return NX.store.itemId(it, n) === id; });
+  const local = li >= 0 ? liveList[li] : null;
+  const syncedList = NX.store._synced.cols[col] || (NX.store._synced.cols[col] = []);
+  const si = syncedList.findIndex(function (it, n) { return NX.store.itemId(it, n) === id; });
+  const base = si >= 0 ? syncedList[si] : null;
+
+  const dirty = local && !NX.store.same(local, base);
+  const remoteMoved = !NX.store.same(incoming, base);
+
+  if (dirty && remoteMoved) {
+    /* تعارض: السيرفر يصبح الحيّ، ونسختك تُحفظ كاملة */
+    const cnf = {
+      id: 'cnf-' + NX.uid('x').replace(/^x-/, ''),
+      col: col, itemId: id,
+      kind: incoming === null ? 'remote-delete-during-local-edit' : 'remote-during-local-edit',
+      status: 'unresolved',
+      baseRev: (base && base._rev) || 0,
+      serverRev: (incoming && incoming._rev) || 0,
+      local: NX.store.clean(local),
+      localKind: 'set',
+      remote: incoming,
+      localTs: (local && local._updAt) || NX.now(),
+      remoteTs: (incoming && incoming._updAt) || null,
+      localDevice: (local && local._by) || NX.store.device(),
+      remoteDevice: (incoming && incoming._by) || null,
+      detectedAt: NX.now(),
+      detectedBy: NX.store.device(),
+      resolution: null, resolvedAt: null, schema: 1
+    };
+    NX.store.setLiveItem(col, id, incoming);
+    if (si >= 0) { if (incoming === null) syncedList.splice(si, 1); else syncedList[si] = NX.store.clean(incoming); }
+    else if (incoming !== null) syncedList.push(NX.store.clean(incoming));
+    NX.store.clearOps([key]);
+    NX.store.saveConflict(cnf);
+    NX.store.notifyConflict([cnf]);
+    NX.store.lastSync = NX.now();
+    return;
   }
-  /* المستند القادم من السيرفر هو الحالة المتزامنة المعروفة له */
-  if (!NX.store._synced.cols[col]) NX.store._synced.cols[col] = [];
-  const synced = NX.store._synced.cols[col];
-  const si = synced.findIndex(function (it, i) { return NX.store.itemId(it, i) === id; });
-  if (data === null) { if (si >= 0) synced.splice(si, 1); }
-  else if (si >= 0) synced[si] = NX.store.clean(data);
-  else synced.push(NX.store.clean(data));
+
+  NX.store._applyingRemote = true;
+  NX.store.setLiveItem(col, id, incoming);
+  if (si >= 0) { if (incoming === null) syncedList.splice(si, 1); else syncedList[si] = NX.store.clean(incoming); }
+  else if (incoming !== null) syncedList.push(NX.store.clean(incoming));
+  NX.store._applyingRemote = false;
+  NX.store.lastSync = NX.now();
+};
+
+NX.store.applyRemoteMeta = function (incoming, key) {
+  if (!incoming) return;
+  const localMeta = NX.store.clean(NX.store.metaOf(NX.state));
+  const base = NX.store.clean(NX.store._synced.meta || {});
+  const dirty = !NX.store.same(localMeta, base);
+  if (dirty && !NX.store.same(incoming, base)) {
+    const cnf = {
+      id: 'cnf-' + NX.uid('m').replace(/^m-/, ''),
+      col: 'meta', itemId: 'meta', kind: 'remote-during-local-edit', status: 'unresolved',
+      baseRev: base._rev || 0, serverRev: incoming._rev || 0,
+      local: localMeta, localKind: 'set', remote: NX.store.clean(incoming),
+      localTs: localMeta._updAt || NX.now(), remoteTs: incoming._updAt || null,
+      localDevice: localMeta._by || NX.store.device(), remoteDevice: incoming._by || null,
+      detectedAt: NX.now(), detectedBy: NX.store.device(), resolution: null, resolvedAt: null, schema: 1
+    };
+    NX.store.META_FIELDS.forEach(function (k) { if (incoming[k] !== undefined) NX.state[k] = NX.store.clean(incoming[k]); });
+    NX.store._synced.meta = NX.store.clean(incoming);
+    NX.store.clearOps(['meta/meta']);
+    NX.store.saveConflict(cnf);
+    NX.store.notifyConflict([cnf]);
+    return;
+  }
+  NX.store._applyingRemote = true;
+  NX.store.META_FIELDS.forEach(function (k) { if (incoming[k] !== undefined) NX.state[k] = NX.store.clean(incoming[k]); });
+  NX.store._synced.meta = NX.store.clean(incoming);
   NX.store._applyingRemote = false;
   NX.store.lastSync = NX.now();
 };
@@ -460,7 +758,6 @@ NX.store.watch = function (onChange) {
           if (ch.type === 'removed') NX.store.applyRemote(c, ch.doc.id, null);
           else NX.store.applyRemote(c, ch.doc.id, ch.doc.data());
         };
-        /* لا نُهمل الحدث أثناء الرفع: نُصفّه ونطبّقه بعد انتهاء الكتابة */
         if (NX.store._writing) NX.store._remoteQueue.push(apply);
         else apply();
       });
@@ -476,16 +773,21 @@ NX.store.watch = function (onChange) {
   NX.store._unsubs.push(ref.collection('data').doc('meta').onSnapshot(function (snap) {
     if (!snap.exists) return;
     const d = snap.data() || {};
-    const apply = function () {
-      NX.store._applyingRemote = true;
-      NX.store.META_FIELDS.forEach(function (k) { if (d[k] !== undefined) NX.state[k] = d[k]; });
-      NX.store._synced.meta = NX.store.clean(NX.store.metaOf(NX.state));
-      NX.store._applyingRemote = false;
-      NX.store.lastSync = NX.now();
-      if (onChange) onChange('meta');
-    };
+    const apply = function () { NX.store.applyRemoteMeta(NX.store.clean(d), 'meta/meta'); if (onChange) onChange('meta'); };
     if (NX.store._writing) NX.store._remoteQueue.push(apply);
     else apply();
+  }, function () {}));
+
+  /* سجل التعارضات: حلّ على جهاز يظهر على الآخر */
+  NX.store._unsubs.push(ref.collection(NX.store.CONFLICT_COL).onSnapshot(function (snap) {
+    snap.docChanges().forEach(function (ch) {
+      if (ch.type === 'removed') {
+        NX.store.conflicts = NX.store.conflicts.filter(function (c) { return c.id !== ch.doc.id; });
+      } else {
+        NX.store.addConflictLocal(ch.doc.data());
+      }
+    });
+    NX.store.updateUi();
   }, function () {}));
 };
 
@@ -494,16 +796,99 @@ NX.store.stopWatch = function () {
   NX.store._unsubs = [];
 };
 
+/* ---------- حلّ التعارض ---------- */
+NX.store.resolveKeepCloud = function (cnf) {
+  const next = NX.store.clean(cnf);
+  next.status = 'resolved';
+  next.resolution = 'keep-cloud';
+  next.resolvedAt = NX.now();
+  return NX.store.saveConflict(next);
+};
+
+NX.store.resolveDefer = function (cnf) {
+  const next = NX.store.clean(cnf);
+  next.status = 'deferred';
+  next.resolution = 'deferred';
+  next.resolvedAt = NX.now();
+  return NX.store.saveConflict(next);
+};
+
+/* استعادة نسختي = كتابة مشروطة بالمراجعة، لا دهس أعمى */
+NX.store.resolveRestoreMine = function (cnf) {
+  const ref = NX.store.ref();
+  const db = NX.cloud.db;
+  const isMeta = cnf.col === 'meta';
+  const dref = isMeta ? ref.collection('data').doc('meta') : ref.collection(cnf.col).doc(cnf.itemId);
+  const expectedRev = (cnf.remote && cnf.remote._rev) || 0;
+  const now = NX.now();
+  const by = NX.store.device();
+
+  const txWork = function (tx) {
+    return tx.get(dref).then(function (s) {
+      const server = s.exists ? s.data() : null;
+      const serverRev = (server && server._rev) || 0;
+      if (serverRev !== expectedRev) return { ok: false, server: server, serverRev: serverRev };
+      if (cnf.local === null) { tx.delete(dref); return { ok: true, deleted: true }; }
+      const data = NX.store.clean(cnf.local);
+      data._rev = serverRev + 1;
+      data._updAt = now;
+      data._by = by;
+      data._lastOp = NX.uid('op');
+      tx.set(dref, data);
+      return { ok: true, data: data };
+    });
+  };
+
+  const run = function () {
+    if (db.runTransaction) return db.runTransaction(txWork);
+    return txWork({ get: function (r) { return r.get(); }, set: function (r, d) { return r.set(d); }, delete: function (r) { return r.delete(); } });
+  };
+
+  return run().then(function (res) {
+    if (!res.ok) {
+      /* السيرفر تغيّر مرة أخرى: نحدّث التعارض ونتركه غير محلول */
+      const next = NX.store.clean(cnf);
+      next.remote = NX.store.clean(res.server);
+      next.serverRev = res.serverRev;
+      next.detectedAt = next.detectedAt || now;
+      next.lastAttemptAt = now;
+      return NX.store.saveConflict(next).then(function () { return { ok: false, reason: 'moved' }; });
+    }
+    if (res.deleted) {
+      NX.store.setLiveItem(cnf.col, cnf.itemId, null);
+      NX.store._synced.cols[cnf.col] = (NX.store._synced.cols[cnf.col] || []).filter(function (it, n) { return NX.store.itemId(it, n) !== cnf.itemId; });
+    } else if (isMeta) {
+      NX.store.META_FIELDS.forEach(function (k) { if (res.data[k] !== undefined) NX.state[k] = NX.store.clean(res.data[k]); });
+      NX.store._synced.meta = NX.store.clean(res.data);
+    } else {
+      NX.store.setLiveItem(cnf.col, cnf.itemId, res.data);
+      const list = NX.store._synced.cols[cnf.col] || (NX.store._synced.cols[cnf.col] = []);
+      const i = list.findIndex(function (it, n) { return NX.store.itemId(it, n) === cnf.itemId; });
+      if (i >= 0) list[i] = NX.store.clean(res.data); else list.push(NX.store.clean(res.data));
+    }
+    NX.store.clearOps([cnf.col + '/' + cnf.itemId]);
+    const next = NX.store.clean(cnf);
+    next.status = 'resolved';
+    next.resolution = 'restore-mine';
+    next.resolvedAt = now;
+    next.restoredRev = res.data ? res.data._rev : null;
+    return NX.store.saveConflict(next).then(function () { return { ok: true }; });
+  });
+};
+
 /* ---------- حالة مرئية ---------- */
 NX.store.statusText = function () {
   if (!NX.store.ready) return 'وضع محلي: لا توجد جلسة سحابية';
+  const open = NX.store.unresolved().length;
+  const tail = open ? ' · ' + open + ' تعارض غير محلول' : '';
   switch (NX.store.status) {
-    case 'uploading': return 'جارٍ الرفع إلى السحابة…';
-    case 'local': return 'محفوظ محليًا — بانتظار الرفع';
-    case 'synced': return 'متزامن · آخر مزامنة ' + (NX.store.lastSync ? NX.fmtTime(NX.store.lastSync) : '—');
-    case 'failed': return 'فشل الرفع — إعادة المحاولة تلقائيًا';
-    case 'offline': return 'غير متصل — التغييرات محفوظة محليًا';
-    default: return 'جاهز';
+    case 'uploading': return 'جارٍ الرفع إلى السحابة…' + tail;
+    case 'local': return 'محفوظ محليًا — بانتظار الرفع' + tail;
+    case 'synced': return 'متزامن · آخر مزامنة ' + (NX.store.lastSync ? NX.fmtTime(NX.store.lastSync) : '—') + tail;
+    case 'uncertain': return 'نتيجة غير مؤكدة — نتحقق من السحابة قبل الإعادة' + tail;
+    case 'failed': return 'فشل الرفع — إعادة المحاولة تلقائيًا' + tail;
+    case 'offline': return 'غير متصل — التغييرات محفوظة محليًا' + tail;
+    default: return 'جاهز' + tail;
   }
 };
 

@@ -8,6 +8,7 @@ NX.register('dashboard', {
   render: function () {
     const c = NX.counts();
     const t = NX.state.tasks;
+    const openConflicts = (NX.store && NX.store.unresolved) ? NX.store.unresolved().length : 0;
     const lastReport = NX.state.reports[0];
     const levels = NX.state.settings.levels;
 
@@ -55,7 +56,13 @@ NX.register('dashboard', {
       NX.kpi('مشاريع نشطة', c.activeProjects, 'غير مكتملة أو مؤرشفة') +
       NX.kpi('مشكلات مفتوحة', c.openProblems, 'لم تُحل بعد', c.openProblems ? 'warn' : '') +
       NX.kpi('موافقات معلّقة', c.pendingApprovals, 'بانتظار قرار المالك', c.pendingApprovals ? 'warn' : '') +
+      NX.kpi('تعارضات غير محلولة', openConflicts, 'تعديلات متزامنة من أكثر من جهاز', openConflicts ? 'bad' : '') +
       '</div>';
+
+    if (openConflicts) {
+      html += '<div class="note warn mt">' + NX.esc('لديك ' + openConflicts + ' تعارضًا غير محلول — نسختك محفوظة كاملة ولم يُكتب فوق أي تعديل.') +
+        ' <button class="btn sm" data-act="go" data-screen="conflicts">فتح التعارضات</button></div>';
+    }
 
     html += '<div class="grid g-2-1 mt">' +
       '<div class="card"><div class="card-h"><h3>توزيع المهام على الحالات</h3><div class="spacer"></div>' +

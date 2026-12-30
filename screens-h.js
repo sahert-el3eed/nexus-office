@@ -1,0 +1,161 @@
+/* ============================================================
+   NEXUS OFFICE — شاشة التعارضات (1.8.0)
+   كل تعارض يُعرض بنسختين: نسختك ونسخة السحابة، بوقت كل منهما وجهازه.
+   الاستعادة كتابة مشروطة بالمراجعة — لا دهس أعمى لتعديل أحدث.
+   ============================================================ */
+
+NX.COL_LABELS = {
+  employees: 'الموظفون', tasks: 'المهام', projects: 'المشاريع', meetings: 'الاجتماعات',
+  messages: 'الدردشة', reports: 'التقارير', xpTx: 'الخبرة', approvals: 'الموافقات',
+  knowledge: 'ذكاء الشركة', activity: 'سجل النشاط', notifications: 'التنبيهات',
+  problems: 'المشكلات', ideas: 'الأفكار', ideaEvals: 'تقييم الأفكار', devPlans: 'خطط التطوير',
+  promotions: 'الترقيات', evaluations: 'التقييمات', channels: 'القنوات', meta: 'إعدادات الشركة'
+};
+
+NX.KIND_LABELS = {
+  'stale-write': 'كتابة على نسخة قديمة',
+  'stale-delete': 'حذف على نسخة قديمة',
+  'remote-during-local-edit': 'جهاز آخر عدّل أثناء تعديلك',
+  'remote-delete-during-local-edit': 'جهاز آخر حذف أثناء تعديلك',
+  'login-reconcile': 'تعديلات محلية معلّقة عند الدخول'
+};
+
+NX.confTime = function (iso) {
+  if (!iso) return '—';
+  try { return NX.fmtDateTime(iso); } catch (e) { return String(iso); }
+};
+
+NX.confDevice = function (d) { return d ? String(d) : 'جهاز غير معروف'; };
+
+NX.confTitle = function (c) {
+  const t = (c.local && (c.local.title || c.local.name)) || (c.remote && (c.remote.title || c.remote.name)) || '';
+  const col = NX.COL_LABELS[c.col] || c.col;
+  return (t ? '«' + t + '»' : (c.itemId || '')) + ' · ' + col;
+};
+
+NX.confFields = function (a, b) {
+  const keys = {};
+  [a || {}, b || {}].forEach(function (o) { Object.keys(o).forEach(function (k) { keys[k] = 1; }); });
+  const out = [];
+  Object.keys(keys).forEach(function (k) {
+    if (k.charAt(0) === '_') return;
+    if (k === 'id') return;
+    const av = a ? a[k] : undefined, bv = b ? b[k] : undefined;
+    if (JSON.stringify(av) === JSON.stringify(bv)) return;
+    const fmt = function (v) {
+      if (v === undefined) return '—';
+      if (v === null) return '—';
+      let s = (typeof v === 'object') ? JSON.stringify(v) : String(v);
+      if (s.length > 90) s = s.slice(0, 90) + '…';
+      return s;
+    };
+    out.push({ key: k, mine: fmt(av), cloud: fmt(bv) });
+  });
+  return out.slice(0, 12);
+};
+
+NX.register('conflicts', {
+  title: 'التعارضات',
+  render: function () {
+    const all = (NX.store && NX.store.conflicts) ? NX.store.conflicts.slice() : [];
+    const open = all.filter(function (c) { return c.status === 'unresolved'; });
+    const done = all.filter(function (c) { return c.status !== 'unresolved'; });
+
+    let html = '<div class="page-head"><div><h1>التعارضات</h1>' +
+      '<div class="sub">' + (open.length ? open.length + ' تعارض غير محلول — نسختك محفوظة كاملة' : 'لا تعارضات غير محلولة') + '</div></div>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn" data-act="confRefresh">تحديث من السحابة</button></div>';
+
+    if (!NX.store || !NX.store.ready) {
+      html += '<div class="note warn">هذه الشاشة تحتاج اتصالًا بحساب الشركة السحابي. التعارضات تُحفظ في السحابة وتظهر على كل أجهزتك.</div>';
+      return html;
+    }
+
+    html += '<div class="note">' + (open.length
+      ? 'كل تعارض يعني أن جهازًا آخر عدّل نفس العنصر قبل أن يصل تعديلك. لم يُكتب فوق أي تعديل بصمت: نسخة السحابة هي الظاهرة الآن، ونسختك محفوظة هنا كاملة. اختر ما تريد الإبقاء عليه.'
+      : 'لا توجد تعارضات غير محلولة الآن. أي تعارض جديد يظهر هنا تلقائيًا على كل أجهزة الشركة.') + '</div>';
+
+    if (!all.length) {
+      html += NX.empty('لم يُسجَّل أي تعارض. هذا يعني أن كل كتابة وصلت السحابة على نسخة مطابقة لما قرأه جهازك.', '◌');
+      return html;
+    }
+
+    open.forEach(function (c) {
+      const fields = NX.confFields(c.local, c.remote);
+      html += '<div class="card cnf mt">' +
+        '<div class="card-h"><h3>' + NX.esc(NX.confTitle(c)) + '</h3><div class="spacer"></div>' +
+        '<span class="badge-i b-blocked">' + NX.esc(NX.KIND_LABELS[c.kind] || c.kind || 'تعارض') + '</span></div>' +
+        '<div class="cnf-grid">' +
+          '<div class="cnf-side mine"><div class="cnf-h">نسختي (لم تُكتب فوقها)</div>' +
+            '<div class="cnf-meta">' + NX.esc(NX.confTime(c.localTs)) + ' · ' + NX.esc(NX.confDevice(c.localDevice)) + '</div>' +
+            (c.local === null ? '<div class="xs muted">حذف من جهازك</div>' : '') + '</div>' +
+          '<div class="cnf-side cloud"><div class="cnf-h">نسخة السحابة (الظاهرة الآن)</div>' +
+            '<div class="cnf-meta">' + NX.esc(NX.confTime(c.remoteTs)) + ' · ' + NX.esc(NX.confDevice(c.remoteDevice)) + '</div>' +
+            (c.remote === null ? '<div class="xs muted">محذوف في السحابة</div>' : '') + '</div>' +
+        '</div>';
+      if (fields.length) {
+        html += '<table class="tbl cnf-tbl"><thead><tr><th>الحقل</th><th>نسختي</th><th>السحابة</th></tr></thead><tbody>' +
+          fields.map(function (f) {
+            return '<tr><td class="xs">' + NX.esc(f.key) + '</td><td class="xs">' + NX.esc(f.mine) + '</td><td class="xs">' + NX.esc(f.cloud) + '</td></tr>';
+          }).join('') + '</tbody></table>';
+      } else {
+        html += '<div class="xs muted mt-s">لا فروق ظاهرة في الحقول العليا.</div>';
+      }
+      html += '<div class="row mt-s" style="gap:8px;flex-wrap:wrap">' +
+        '<button class="btn sm primary" data-act="confRestoreMine" data-id="' + NX.attr(c.id) + '">استعادة نسختي</button>' +
+        '<button class="btn sm" data-act="confKeepCloud" data-id="' + NX.attr(c.id) + '">الإبقاء على السحابة</button>' +
+        '<button class="btn sm" data-act="confDefer" data-id="' + NX.attr(c.id) + '">تأجيل</button>' +
+        '<span class="xs muted">' + NX.esc('اكتُشف ' + NX.confTime(c.detectedAt)) + '</span></div>' +
+        '</div>';
+    });
+
+    if (done.length) {
+      html += '<div class="card mt"><div class="card-h"><h3>تعارضات محسومة</h3><div class="spacer"></div>' +
+        '<span class="xs muted">' + done.length + '</span></div>' +
+        '<table class="tbl"><thead><tr><th>العنصر</th><th>السبب</th><th>القرار</th><th>الوقت</th></tr></thead><tbody>' +
+        done.slice(0, 40).map(function (c) {
+          const res = c.resolution === 'restore-mine' ? 'استعادة نسختي' : (c.resolution === 'keep-cloud' ? 'الإبقاء على السحابة' : 'مؤجّل');
+          return '<tr><td class="small">' + NX.esc(NX.confTitle(c)) + '</td>' +
+            '<td class="xs">' + NX.esc(NX.KIND_LABELS[c.kind] || c.kind || '') + '</td>' +
+            '<td><span class="badge-i ' + (c.status === 'resolved' ? 'b-completed' : 'b-pending') + '">' + NX.esc(res) + '</span></td>' +
+            '<td class="xs">' + NX.esc(NX.confTime(c.resolvedAt)) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+
+    return html;
+  }
+});
+
+NX.confFind = function (id) {
+  return (NX.store.conflicts || []).filter(function (c) { return c.id === id; })[0];
+};
+
+NX.act.confRefresh = function () {
+  NX.store.loadConflicts().then(function () { NX.go('conflicts'); NX.toast('تم تحديث التعارضات', 'ok'); });
+};
+
+NX.act.confKeepCloud = function (d) {
+  const c = NX.confFind(d.id);
+  if (!c) return;
+  NX.store.resolveKeepCloud(c).then(function () {
+    NX.go('conflicts'); NX.toast('أُبقي على نسخة السحابة', 'ok');
+  });
+};
+
+NX.act.confDefer = function (d) {
+  const c = NX.confFind(d.id);
+  if (!c) return;
+  NX.store.resolveDefer(c).then(function () {
+    NX.go('conflicts'); NX.toast('أُجّل التعارض — نسختك محفوظة', 'ok');
+  });
+};
+
+NX.act.confRestoreMine = function (d) {
+  const c = NX.confFind(d.id);
+  if (!c) return;
+  NX.store.resolveRestoreMine(c).then(function (r) {
+    if (r && r.ok) { NX.go('conflicts'); NX.toast('استُعيدت نسختك بكتابة مشروطة', 'ok'); return; }
+    NX.go('conflicts');
+    NX.toast('تغيّرت نسخة السحابة مرة أخرى — لم يُدهس شيء، راجع التعارض', 'warn');
+  });
+};

@@ -24,6 +24,7 @@ NX.NAV = [
   { group: 'المتابعة', items: [
     ['reports', 'التقارير', 'report'],
     ['approvals', 'الموافقات', 'check'],
+    ['conflicts', 'التعارضات', 'alert'],
     ['problems', 'المشكلات والمخاطر', 'alert'],
     ['activity', 'سجل النشاط', 'clock']
   ]},
@@ -254,7 +255,7 @@ NX.renderNav = function () {
       const key = it[0], label = it[1], ico = it[2], dim = it[3];
       html += '<button class="nav-item ' + (dim ? 'dim' : '') + '" data-act="go" data-screen="' + key + '" type="button">' +
         '<span class="ico">' + NX.icon(ico) + '</span><span>' + NX.esc(label) + '</span>' +
-        (['approvals', 'problems', 'tasks'].indexOf(key) >= 0 ? '<span class="pill" hidden></span>' : '') +
+        (['approvals', 'problems', 'tasks', 'conflicts'].indexOf(key) >= 0 ? '<span class="pill" hidden></span>' : '') +
         '</button>';
     });
   });
