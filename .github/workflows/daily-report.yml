@@ -29,3 +29,14 @@ jobs:
           FB_BOT_EMAIL: ${{ secrets.FB_BOT_EMAIL }}
           FB_BOT_PASS: ${{ secrets.FB_BOT_PASS }}
         run: node scripts/daily-report.mjs
+
+      # الإرسال بالبريد بعد كتابة التقرير. فشل المرحّل لا يمسّ التقرير المكتوب:
+      # يُسجَّل delivery=failed على مستند التقرير، والوظيفة تكمل.
+      - name: إرسال التقرير بالبريد عبر مرحّل Gmail
+        continue-on-error: true
+        env:
+          FB_BOT_EMAIL: ${{ secrets.FB_BOT_EMAIL }}
+          FB_BOT_PASS: ${{ secrets.FB_BOT_PASS }}
+          RELAY_URL: ${{ secrets.RELAY_URL }}
+          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
+        run: node scripts/deliver-report.mjs
