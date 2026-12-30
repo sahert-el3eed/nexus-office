@@ -1,8 +1,8 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.3
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.4
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
-   ضمانات هذه الطبقة (1.9.3 — سلامة البيانات):
+   ضمانات هذه الطبقة (1.9.4 — سلامة البيانات):
    - كل كتابة تمرّ في معاملة Firestore: قراءة النسخة الحالية ثم كتابة
      مشروطة. لا توجد قراءة ثم set() منفصلة. المراجعة (_rev) هي الشرط.
    - معرّف عملية ثابت (_opId) لكل تغيير: إعادة المحاولة بعد مهلة لا تُطبّق
@@ -251,6 +251,116 @@ NX.store._load = function (uid) {
 };
 
 /* ============================================================
+   تهيئة الشركة مرة واحدة فقط (بروتوكول صريح)
+   جهاز واحد يستأجر التهيئة داخل معاملة، يكتب الحالة initializing،
+   يزرع البيانات الافتراضية، يتحقق منها، ثم يعلنها ready.
+   أي جهاز آخر يرى initializing ينتظر ولا يزرع ولا يكتب حالة فارغة.
+   مستأجر متوقف (انقطاع) يُستأنف بعد مهلة — لا يبقى معلّقًا للأبد.
+   ============================================================ */
+NX.store.INIT_LEASE_MS = 60000;
+
+NX.store.initRef = function (ref) { return ref.collection('data').doc('init'); };
+
+NX.store.claimInit = function (uid) {
+  const ref = NX.store.ref(uid);
+  const db = NX.cloud.db;
+  const iref = NX.store.initRef(ref);
+  const me = NX.store.device();
+  const nowMs = Date.now();
+  if (!db || !db.runTransaction) {
+    return Promise.reject(Object.assign(new Error('transactions-required'), { code: 'failed-precondition' }));
+  }
+  return db.runTransaction(function (tx) {
+    return tx.get(iref).then(function (s) {
+      const cur = s.exists ? s.data() : null;
+      if (cur && cur.status === 'ready') return { state: 'ready', info: cur };
+      if (cur && cur.status === 'initializing') {
+        const beat = Date.parse(cur.heartbeatAt || cur.startedAt || 0) || 0;
+        const age = nowMs - beat;
+        if (cur.device !== me && age < NX.store.INIT_LEASE_MS) return { state: 'busy', info: cur };
+      }
+      const claim = {
+        status: 'initializing',
+        device: me,
+        startedAt: (cur && cur.startedAt) || NX.now(),
+        heartbeatAt: NX.now(),
+        attempts: ((cur && cur.attempts) || 0) + 1,
+        schema: 1
+      };
+      tx.set(iref, claim);
+      return { state: 'claimed', info: claim };
+    });
+  });
+};
+
+NX.store.heartbeatInit = function (uid) {
+  const iref = NX.store.initRef(NX.store.ref(uid));
+  return iref.set({ heartbeatAt: NX.now() }, { merge: true }).catch(function () {});
+};
+
+NX.store.markInitReady = function (uid, seeded, claim) {
+  const iref = NX.store.initRef(NX.store.ref(uid));
+  const rec = {
+    status: 'ready',
+    device: NX.store.device(),
+    startedAt: (claim && claim.startedAt) || NX.now(),
+    attempts: (claim && claim.attempts) || 1,
+    readyAt: NX.now(),
+    heartbeatAt: NX.now(),
+    seeded: seeded || 0,
+    schema: 1
+  };
+  return iref.set(rec, { merge: true }).then(function () { return rec; });
+};
+
+NX.store.initStatus = function (uid) {
+  return NX.store.initRef(NX.store.ref(uid)).get()
+    .then(function (s) { return s.exists ? s.data() : null; })
+    .catch(function () { return null; });
+};
+
+/* التهيئة الكاملة: استئجار ثم زرع ثم تحقق ثم ready */
+NX.store.initCompany = function (uid, state) {
+  const ref = NX.store.ref(uid);
+  return NX.store.claimInit(uid).then(function (r) {
+    if (r.state === 'ready') return { state: 'ready' };
+    if (r.state === 'busy') return { state: 'busy', holder: r.info && r.info.device };
+    const snap = NX.store.snapshot(state);
+    const plan = [{ col: '__meta__', items: [{ id: 'meta', data: snap.meta }] }];
+    NX.store.COLLECTIONS.forEach(function (c) {
+      plan.push({ col: c, items: (snap.cols[c] || []).map(function (it, i) { return { id: NX.store.itemId(it, i), data: it }; }) });
+    });
+    let seeded = 0;
+    plan.forEach(function (p) { seeded += p.items.length; });
+    return NX.store.writeAll(ref, snap.meta, snap.cols)
+      .then(function () { return NX.store.heartbeatInit(uid); })
+      .then(function () { return NX.store.migrationVerify(ref, plan); })
+      .then(function (check) {
+        if (!check.ok) {
+          const err = new Error('seed-verify-failed');
+          err.mismatch = check.mismatch;
+          throw err;
+        }
+        return NX.store.markInitReady(uid, seeded, r.info);
+      })
+      .then(function () { return { state: 'ready', seeded: seeded }; });
+  });
+};
+
+/* انتظار جهاز آخر يُنشئ الشركة: قراءة فقط، بلا أي كتابة */
+NX.store.waitForInit = function (uid, timeoutMs) {
+  const until = Date.now() + (timeoutMs || 30000);
+  const poll = function () {
+    return NX.store.initStatus(uid).then(function (st) {
+      if (st && st.status === 'ready') return { state: 'ready' };
+      if (Date.now() > until) return { state: 'timeout', info: st };
+      return new Promise(function (res) { setTimeout(res, 1500); }).then(poll);
+    });
+  };
+  return poll();
+};
+
+/* ============================================================
    الترحيل الآمن: حالة صريحة + استئناف من المؤشر + تحقق قبل المسح
    حالة في companies/{uid}/data/migration:
    { status: not_started | in_progress | verified | done | failed, cursor, written, ... }
@@ -336,8 +446,14 @@ NX.store.migrate = function (ref, legacy) {
 
 NX.store.migrationSave = function (ref, st) {
   const rec = NX.store.clean(Object.assign({}, st, { _updAt: NX.now() }));
+  /* لا يُبتلع الخطأ: إن لم تُحفظ الحالة/المؤشر فلا يجوز أن يظن المستدعي أنها حُفظت */
   return NX.store.migrationRef(ref).set(rec).then(function () { return rec; })
-    .catch(function () { return rec; });
+    .catch(function (e) {
+      const err = new Error('migration-state-save-failed');
+      err.code = (e && e.code) || 'unavailable';
+      err.state = rec;
+      throw err;
+    });
 };
 
 NX.store.migrationWrite = function (ref, plan, st) {
@@ -390,12 +506,18 @@ NX.store.migrationVerify = function (ref, plan) {
       } else {
         row.docs.forEach(function (d, i) { got[NX.store.itemId(d, i)] = d; });
       }
+      const expected = {};
       row.entry.items.forEach(function (it) {
+        expected[it.id] = true;
         const found = got[it.id];
         if (!found) { mismatch.push(row.entry.col + '/' + it.id + ':missing'); return; }
         if (!NX.store.same(NX.store.stripStamps(found), NX.store.stripStamps(it.data))) {
           mismatch.push(row.entry.col + '/' + it.id + ':differs');
         }
+      });
+      /* مقارنة في الاتجاهين: أي مستند زائد في السحابة يُفشل التحقق أيضًا */
+      Object.keys(got).forEach(function (id) {
+        if (!expected[id]) mismatch.push(row.entry.col + '/' + id + ':unexpected');
       });
     });
     return { ok: mismatch.length === 0, mismatch: mismatch };

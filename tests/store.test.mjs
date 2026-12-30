@@ -875,8 +875,76 @@ async function interruptedMigration(label, tag, fixture) {
 async function test25() { await interruptedMigration('شكل شركة أ', 'uid-25', fixtureA()); }
 async function test26() { await interruptedMigration('شكل شركة ب', 'uid-26', fixtureB()); }
 
+/* ============================================================
+   27) جهازان يهيّئان الشركة في اللحظة نفسها: واحد يزرع والآخر ينتظر
+   ============================================================ */
+async function test27() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-27');
+  const meta = await seedMeta(db, UID);
+  db.data.delete('companies/' + UID + '/data/meta');
+  const A = makeSandbox(db, makeStorage());
+  const B = makeSandbox(db, makeStorage());
+  A.store.uid = UID; A.store.ready = true; A.store._synced = { meta: {}, cols: {} };
+  B.store.uid = UID; B.store.ready = true; B.store._synced = { meta: {}, cols: {} };
+  const stA = stateWith(meta, { tasks: [{ id: 'TSK-A', title: 'من أ' }] });
+  const stB = stateWith(meta, { tasks: [{ id: 'TSK-B', title: 'من ب' }] });
+  const [ra, rb] = await Promise.all([A.store.initCompany(UID, stA), B.store.initCompany(UID, stB)]);
+  const states = [ra.state, rb.state].sort().join(',');
+  const init = db.data.get('companies/' + UID + '/data/init');
+  const tasks = db.all('tasks').map((t) => t.id).sort().join(',');
+  check('27. تهيئة متزامنة: واحد فقط يزرع والآخر لا يكتب شيئًا',
+    states === 'busy,ready' && init.status === 'ready' && (tasks === 'TSK-A' || tasks === 'TSK-B'),
+    'states=' + states + ' tasks=' + tasks + ' init=' + (init && init.status));
+}
+
+/* ============================================================
+   28) انهيار المهيّئ في المنتصف: مهلة المستأجر تسمح بالاستئناف
+   ============================================================ */
+async function test28() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-28');
+  const meta = await seedMeta(db, UID);
+  db.data.delete('companies/' + UID + '/data/meta');
+  /* مهيّئ توقّف قبل دقيقة ونصف */
+  db.data.set('companies/' + UID + '/data/init', {
+    status: 'initializing', device: 'dev-crashed',
+    startedAt: new Date(Date.now() - 90000).toISOString(),
+    heartbeatAt: new Date(Date.now() - 90000).toISOString(),
+    attempts: 1, schema: 1
+  });
+  const A = makeSandbox(db, makeStorage());
+  A.store.uid = UID; A.store.ready = true; A.store._synced = { meta: {}, cols: {} };
+  const st = stateWith(meta, { tasks: [{ id: 'TSK-1', title: 'بعد الاستئناف' }] });
+  const r = await A.store.initCompany(UID, st);
+  const init = db.data.get('companies/' + UID + '/data/init');
+  const tasks = db.all('tasks').map((t) => t.id);
+  check('28. انهيار المهيّئ: جهاز آخر يستأنف ويكمل بلا تكرار',
+    r.state === 'ready' && init.status === 'ready' && init.attempts >= 2 && tasks.length === 1,
+    'state=' + r.state + ' attempts=' + (init && init.attempts) + ' tasks=' + tasks.join(','));
+}
+
+/* ============================================================
+   29) جهاز آخر يرى initializing حديثة: ينتظر ولا يكتب
+   ============================================================ */
+async function test29() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-29');
+  const meta = await seedMeta(db, UID);
+  db.data.set('companies/' + UID + '/data/init', {
+    status: 'initializing', device: 'dev-busy',
+    startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString(), attempts: 1, schema: 1
+  });
+  const A = makeSandbox(db, makeStorage());
+  A.store.uid = UID; A.store.ready = true; A.store._synced = { meta: {}, cols: {} };
+  const st = stateWith(meta, { tasks: [{ id: 'TSK-X', title: 'يجب ألا تُكتب' }] });
+  const r = await A.store.initCompany(UID, st);
+  const tasks = db.all('tasks').length;
+  const init = db.data.get('companies/' + UID + '/data/init');
+  check('29. مستأجر نشط: الجهاز الآخر لا يزرع ولا يكتب أي مستند',
+    r.state === 'busy' && tasks === 0 && init.device === 'dev-busy',
+    'state=' + r.state + ' tasks=' + tasks + ' holder=' + init.device);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
@@ -884,7 +952,7 @@ if (REAL) {
   REAL_DB = new RealFirestore(user.idToken, user.uid);
   REAL_DB.__uid = user.uid;
   console.log('Firestore حقيقي — حساب اختبار مؤقت: ' + user.email + ' (' + user.uid + ')');
-  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];  /* 25/26 تستخدمان مستند شركة خام لا تُتيحه قواعد الإنتاج: محاكاة فقط */  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
+  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24];  /* 25-29 محاكاة فقط: تحتاج مستندات خام لا تتيحها قواعد الإنتاج */  /* 25/26 تستخدمان مستند شركة خام لا تُتيحه قواعد الإنتاج: محاكاة فقط */  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
   globalThis.__REAL_USER = user;
 }
 const chosen = only ? tests.filter((t, i) => only.includes(i + 1)) : tests;

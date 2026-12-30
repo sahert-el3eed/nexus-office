@@ -107,10 +107,24 @@ NX.showAuth = function (mode, err) {
         NX.state.settings.report = Object.assign({ enabled: true }, NX.state.settings.report || {}, { email: email });
         NX.store.uid = uid;
         NX.store.ready = true;
-        NX.store._snap = { meta: {}, cols: {} };
         NX.log('أنشأ حساب الشركة', 'owner', 'OWNER', email);
-        NX.save();
-        return NX.store.flush();
+        /* بروتوكول التهيئة: استئجار داخل معاملة، زرع، تحقق، ثم ready.
+           لا كتابة قبل الاستئجار، وجهاز آخر يرى initializing ينتظر ولا يزرع. */
+        return NX.store.initCompany(uid, NX.state).then(function (r) {
+          if (r.state === 'busy') {
+            return NX.store.waitForInit(uid, 30000).then(function (w) {
+              if (w.state !== 'ready') throw Object.assign(new Error('جهاز آخر يُنشئ الشركة الآن — أعد المحاولة بعد لحظات'), { code: 'init-busy' });
+              return NX.store.load(uid);
+            }).then(function (assembled) {
+              NX.state = NX.migrate(assembled || NX.state);
+              NX.store._snap = NX.store.snapshot(NX.state);
+            });
+          }
+          NX.store._snap = NX.store.snapshot(NX.state);
+          NX.store.status = 'synced';
+          NX.store.clearPending();
+          NX.store.updateUi();
+        });
       }).then(function () {
         NX.recalcAll();
         NX.store.watch(NX.storeRemoteChange);
@@ -156,15 +170,27 @@ NX.showAuth = function (mode, err) {
           NX.save();
           return null;
         }
-        /* لا توجد شركة في السحابة لهذا الحساب: ارفع ما على هذا الجهاز فقط إن كان بلا حساب */
+        /* لا توجد شركة في السحابة لهذا الحساب: تهيئة واحدة فقط عبر البروتوكول */
         const hasLocal = NX.state && NX.state.owner && NX.state.owner.name && !NX.state.owner.uid;
         if (!hasLocal) NX.state = NX.blankState();
         NX.state.owner.email = NX.state.owner.email || email;
         NX.state.owner.uid = uid;
         NX.state.owner.lastLogin = NX.now();
-        NX.store._snap = { meta: {}, cols: {} };
-        NX.save();
-        return NX.store.flush();
+        return NX.store.initCompany(uid, NX.state).then(function (r) {
+          if (r.state === 'busy') {
+            return NX.store.waitForInit(uid, 30000).then(function (w) {
+              if (w.state !== 'ready') throw Object.assign(new Error('جهاز آخر يُنشئ الشركة الآن — أعد المحاولة بعد لحظات'), { code: 'init-busy' });
+              return NX.store.load(uid);
+            }).then(function (assembled) {
+              NX.state = NX.migrate(assembled || NX.state);
+              NX.store._snap = NX.store.snapshot(NX.state);
+            });
+          }
+          NX.store._snap = NX.store.snapshot(NX.state);
+          NX.store.status = 'synced';
+          NX.store.clearPending();
+          NX.store.updateUi();
+        });
       });
     }).then(function () {
       NX.recalcAll();

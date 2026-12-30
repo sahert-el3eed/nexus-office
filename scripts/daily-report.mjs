@@ -7,6 +7,7 @@
    ============================================================ */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 const API_KEY = process.env.FB_API_KEY || 'AIzaSyCGJlI_oLLRlGKTL2HtGzfk6vEL9C83U9U';
 const PROJECT = process.env.FB_PROJECT || 'nexus-office-20d98';
@@ -95,10 +96,35 @@ async function loadCompanyState(token, company) {
   return state;
 }
 
+async function readReportDoc(token, uid, dateKey) {
+  const url = `${BASE}/reports/${uid}/daily/${dateKey}`;
+  const r = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  if (r.status === 404) return null;
+  if (!r.ok) return null;
+  return docToObj(await r.json());
+}
+
+/* كتابة التقرير دون إعادة ضبط حالة التسليم:
+   - المحتوى نفسه: تُحفظ حالة التسليم ومعرّف الرسالة كما هي (لا إرسال مكرر).
+   - المحتوى تغيّر: تعود الحالة إلى stored ليتمكن المرحّل من إرسال النسخة المحدّثة. */
 async function writeLog(token, uid, dateKey, payload) {
   const url = `${BASE}/reports/${uid}/daily/${dateKey}`;
+  const existing = await readReportDoc(token, uid, dateKey);
+  const next = Object.assign({}, payload);
+  if (existing) {
+    const sameContent = existing.contentHash && payload.contentHash && existing.contentHash === payload.contentHash;
+    if (sameContent) {
+      next.delivery = existing.delivery || payload.delivery;
+      next.deliveredAt = existing.deliveredAt || null;
+      next.gmailMessageId = existing.gmailMessageId || null;
+      next.recipients = existing.recipients || null;
+    } else if (existing.delivery === 'sent') {
+      next.previousContentHash = existing.contentHash || null;
+      next.delivery = 'stored';
+    }
+  }
   const body = { fields: {} };
-  for (const k of Object.keys(payload)) body.fields[k] = toValue(payload[k]);
+  for (const k of Object.keys(next)) body.fields[k] = toValue(next[k]);
   const r = await fetch(url, {
     method: 'PATCH',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -288,9 +314,13 @@ async function main() {
     const date = dayKey(now);
     const text = reportText(rep, now);
     const title = 'تقرير NEXUS OFFICE — ' + fmt(now) + (rep.email ? ' — ' + rep.email : '');
+    const html = reportHtml(rep, now);
+    const contentHash = crypto.createHash('sha256').update(text).digest('hex').slice(0, 32);
     await writeLog(token, c.uid, date, {
       date,
       generatedAt: now.toISOString(),
+      html,
+      contentHash,
       ownerName: rep.ownerName,
       toEmail: rep.email || 'iyadyassers@gmail.com',
       title,
