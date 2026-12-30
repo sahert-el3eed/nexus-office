@@ -50,7 +50,18 @@ NX.store.COMMIT_TIMEOUT = 25000;
 /* توافق مع الكود القديم الذي يقرأ/يكتب _snap */
 Object.defineProperty(NX.store, '_snap', {
   get: function () { return NX.store._synced; },
-  set: function (v) { NX.store._synced = v || { meta: {}, cols: {} }; }
+  set: function (v) {
+    const incoming = v || { meta: {}, cols: {} };
+    /* لا تُصفَّر لقطة فيها بيانات فعلية لنفس الحساب: تصفيرها يجعل كل مستند
+       يبدو غير مرفوع فتُرفض كتابته لاحقًا كتعارض وهمي (خطأ التهيئة المزدوجة). */
+    const empty = Object.keys(incoming.meta || {}).length === 0 &&
+      Object.keys(incoming.cols || {}).every(function (k) { return (incoming.cols[k] || []).length === 0; });
+    const have = NX.store._synced && (
+      Object.keys(NX.store._synced.meta || {}).length > 0 ||
+      Object.keys(NX.store._synced.cols || {}).some(function (k) { return (NX.store._synced.cols[k] || []).length > 0; }));
+    if (empty && have && NX.store._syncedUid === NX.store.uid) return;
+    NX.store._synced = incoming;
+  }
 });
 
 NX.store.ref = function (uid) {
@@ -166,8 +177,20 @@ NX.store.hasPending = function (uid) {
 };
 
 /* ---------- القراءة ---------- */
+/* تحميل واحد لكل حساب: تسجيل الدخول يُطلق المسار مرتين (الزر + مستمع الحالة)
+   والمسار الثاني كان يقرأ قبل انتهاء الأول فيظن الشركة جديدة. */
 NX.store.load = function (uid) {
+  if (NX.store._loadPromise && NX.store._loadingUid === uid) return NX.store._loadPromise;
+  NX.store._loadingUid = uid;
+  const p = NX.store._load(uid);
+  NX.store._loadPromise = p.then(function (r) { NX.store._loadPromise = null; return r; },
+    function (e) { NX.store._loadPromise = null; throw e; });
+  return NX.store._loadPromise;
+};
+
+NX.store._load = function (uid) {
   NX.store.uid = uid;
+  NX.store._syncedUid = uid;
   const ref = NX.store.ref(uid);
   let legacyState = null;
   return ref.get().then(function (doc) {
