@@ -123,7 +123,8 @@ NX.store.mapById = function (list) {
 
 NX.store.metaOf = function (state) {
   const m = {};
-  NX.store.META_FIELDS.forEach(function (k) { m[k] = state[k]; });
+  const keys = (NX.store.metaKeys && NX.store.metaKeys.length) ? NX.store.metaKeys : NX.store.META_FIELDS;
+  keys.forEach(function (k) { if (state[k] !== undefined) m[k] = state[k]; });
   /* lastLogin يخصّ هذا الجهاز: لا يُزامَن ولا يُنتج تعارضًا وهميًا */
   if (m.owner && typeof m.owner === 'object') {
     m.owner = Object.assign({}, m.owner);
@@ -239,9 +240,12 @@ NX.store._load = function (uid) {
     });
   }).then(function (res) {
     const assembled = {};
-    NX.store.META_FIELDS.forEach(function (k) {
-      if (res.meta && res.meta[k] !== undefined) assembled[k] = res.meta[k];
+    /* لا قائمة بيضاء: نأخذ كل حقل موجود في مستند الإعدادات ونحذف الأختام فقط،
+       حتى لا يُسقَط أي حقل بيانات لا نعرفه عند التحميل ثم يُمحى عند الكتابة. */
+    Object.keys(res.meta || {}).forEach(function (k) {
+      if (NX.store.STAMPS.indexOf(k) === -1) assembled[k] = res.meta[k];
     });
+    NX.store.metaKeys = Object.keys(assembled).length ? Object.keys(assembled) : NX.store.META_FIELDS.slice();
     NX.store.COLLECTIONS.forEach(function (c) { assembled[c] = res.cols[c] || []; });
     NX.store.ready = true;
     NX.store.online = true;
@@ -1147,7 +1151,9 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VOLATILE = ['_rev', '_updAt', '_by', '_lastOp', 'updatedAt'];
+NX.store.VERSION = '1.9.10';
+NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
+NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {
   const o = NX.store.clean(x || {});
   NX.store.VOLATILE.forEach(function (k) { delete o[k]; });
@@ -1249,7 +1255,10 @@ NX.store.applyRemoteMeta = function (incoming, key) {
       localDevice: localMeta._by || NX.store.device(), remoteDevice: incoming._by || null,
       detectedAt: NX.now(), detectedBy: NX.store.device(), resolution: null, resolvedAt: null, schema: 1
     };
-    NX.store.META_FIELDS.forEach(function (k) { if (incoming[k] !== undefined) NX.state[k] = NX.store.clean(incoming[k]); });
+    Object.keys(incoming).forEach(function (k) {
+    if (NX.store.STAMPS.indexOf(k) === -1) NX.state[k] = NX.store.clean(incoming[k]);
+  });
+  NX.store.metaKeys = Object.keys(incoming).filter(function (k) { return NX.store.STAMPS.indexOf(k) === -1; });
     NX.store._synced.meta = NX.store.clean(incoming);
     NX.store.clearOps(['meta/meta']);
     NX.store.saveConflict(cnf);
@@ -1257,7 +1266,10 @@ NX.store.applyRemoteMeta = function (incoming, key) {
     return;
   }
   NX.store._applyingRemote = true;
-  NX.store.META_FIELDS.forEach(function (k) { if (incoming[k] !== undefined) NX.state[k] = NX.store.clean(incoming[k]); });
+  Object.keys(incoming).forEach(function (k) {
+    if (NX.store.STAMPS.indexOf(k) === -1) NX.state[k] = NX.store.clean(incoming[k]);
+  });
+  NX.store.metaKeys = Object.keys(incoming).filter(function (k) { return NX.store.STAMPS.indexOf(k) === -1; });
   NX.store._synced.meta = NX.store.clean(incoming);
   NX.store._applyingRemote = false;
   NX.store.lastSync = NX.now();

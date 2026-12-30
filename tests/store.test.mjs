@@ -943,8 +943,85 @@ async function test29() {
     'state=' + r.state + ' tasks=' + tasks + ' holder=' + init.device);
 }
 
+/* ============================================================
+   30) اكتمال الحقول في مقارنة التعارض: كل حقل بيانات يُنتج تعارضًا،
+   والأختام وحدها لا تُنتجه. لا قائمة بيضاء.
+   ============================================================ */
+async function test30() {
+  const NX = makeSandbox(makeDb(), makeStorage());
+  const base = {
+    id: 'EMP-01', name: 'نورا', title: 'محاسبة', role: 'employee', status: 'active',
+    level: 2, xp: 40, salary: 9000, email: 'n@b.c', phone: '', department: 'المالية',
+    managerId: 'EMP-02', permissions: ['tasks.read'], assignment: { projectId: 'PRJ-1', taskIds: ['TSK-1'] },
+    order: 3, deleted: false, archivedAt: null, notes: '', tags: ['مالية'],
+    createdAt: '2026-01-01T00:00:00.000Z', joinedAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-02T00:00:00.000Z',
+    _rev: 2, _updAt: '2026-01-02T00:00:00.000Z', _by: 'dev-a', _lastOp: 'op-1'
+  };
+  const mutate = (k) => {
+    const o = clone(base);
+    const v = o[k];
+    if (typeof v === 'number') o[k] = v + 1;
+    else if (typeof v === 'boolean') o[k] = !v;
+    else if (Array.isArray(v)) o[k] = v.concat(['probe']);
+    else if (v && typeof v === 'object') o[k] = Object.assign({}, v, { probe: 1 });
+    else o[k] = String(v) + '-probe';
+    return o;
+  };
+  const business = Object.keys(base).filter((k) => NX.store.VOLATILE.indexOf(k) === -1);
+  const missed = business.filter((k) => NX.store.same(NX.store.substantive(base), NX.store.substantive(mutate(k))));
+  check('30. كل حقل بيانات يُنتج اختلافًا في مقارنة التعارض', business.length >= 20 && missed.length === 0,
+    'حقول=' + business.length + ' فاتت=' + (missed.join(',') || 'لا شيء'));
+
+  const stampOnly = Object.assign(clone(base), {
+    _rev: 9, _updAt: '2027-01-01T00:00:00.000Z', _by: 'dev-z', _lastOp: 'op-9',
+    updatedAt: '2027-01-01T00:00:00.000Z'
+  });
+  check('30ب. الأختام وحدها (مراجعة/جهاز/عملية/updatedAt) لا تُنتج اختلافًا',
+    NX.store.same(NX.store.substantive(base), NX.store.substantive(stampOnly)), NX.store.VOLATILE.join(','));
+
+  const expected = ['_rev', '_updAt', '_by', '_lastOp', 'updatedAt'].sort().join(',');
+  check('30ج. قائمة التجاهل هي الأختام المعروفة فقط', NX.store.VOLATILE.slice().sort().join(',') === expected,
+    NX.store.VOLATILE.join(','));
+
+  /* نهاية إلى نهاية: حقل عمل من جهاز آخر فوق تعديل محلي = تعارض */
+  const db = makeDb(); const UID = await useUid(db, 'uid-30');
+  const meta = await seedMeta(db, UID);
+  await db.seed('employees', 'EMP-01', clone(base));
+  const A = boot(db, UID, meta, makeStorage(), { employees: [clone(base)] });
+  A.store._synced.cols.employees = [clone(base)];
+  A.state.employees[0].notes = 'تعديل محلي';
+  A.store.applyRemote('employees', 'EMP-01', mutate('status'));
+  check('30د. تعديل حقل عمل (status) من جهاز آخر فوق تعديل محلي = تعارض',
+    A.store.conflicts.length === 1 && A.store.conflicts[0].kind === 'remote-during-local-edit',
+    'conflicts=' + A.store.conflicts.length + ' kind=' + (A.store.conflicts[0] || {}).kind);
+
+  /* نهاية إلى نهاية: نفس المحتوى بختم جديد من جهاز آخر = لا تعارض */
+  const db2 = makeDb(); const UID2 = await useUid(db2, 'uid-30b');
+  const meta2 = await seedMeta(db2, UID2);
+  await db2.seed('employees', 'EMP-01', clone(base));
+  const B = boot(db2, UID2, meta2, makeStorage(), { employees: [clone(base)] });
+  B.store._synced.cols.employees = [clone(base)];
+  B.state.employees[0].notes = 'تعديل محلي';
+  B.store.applyRemote('employees', 'EMP-01', stampOnly);
+  check('30هـ. نفس المحتوى بختم جديد من جهاز آخر = لا تعارض',
+    B.store.conflicts.length === 0 && B.state.employees[0]._rev === 9,
+    'conflicts=' + B.store.conflicts.length + ' rev=' + B.state.employees[0]._rev);
+
+  /* الإعدادات: تغيير حقل حقيقي لا يخفيه دمج حقول حساب المالك */
+  const localMeta = clone(meta);
+  const serverMeta = clone(meta);
+  serverMeta.owner = Object.assign({}, serverMeta.owner, { lastLogin: '2026-02-02T00:00:00.000Z' });
+  check('30و. فروق حساب المالك وحدها تُدمج بلا تعارض',
+    !!NX.store.mergeMetaBookkeeping(localMeta, serverMeta), 'merge=null');
+  const realChange = clone(serverMeta);
+  realChange.settings = Object.assign({}, realChange.settings, { reportHour: '15:00' });
+  check('30ز. تغيير حقيقي في الإعدادات لا يمرّ عبر دمج حقول الحساب',
+    NX.store.mergeMetaBookkeeping(localMeta, realChange) === null, 'merge≠null');
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
