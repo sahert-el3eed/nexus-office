@@ -416,6 +416,32 @@ async function main() {
     console.log('تعذّرت المراجعة: ' + e.message + ' — سيُكتب مخرج ' + IDEAS_EMP.name + ' وحده.');
   }
 
+  /* 2ب) مستند العمل الخام تحت reports — المسار الذي تسمح به القواعد الحالية للأتمتة.
+     التطبيق يقرأه ويُحوّله إلى مهمة حقيقية بصلاحيات المالك، فيصل المخرج إلى الشاشة. */
+  const workDoc = {
+    date: date, runId: runId, at: nowIso, company: COMPANY, source: 'ai_employee', ok: true,
+    model: ideas.model, reviewModel: review ? review.model : null,
+    entries: [{
+      employeeId: IDEAS_EMP.id, employeeName: IDEAS_EMP.name, role: 'ideas',
+      topic: ideasTitle, model: ideas.model, text: ideas.text, at: nowIso, atText: stamp(now)
+    }]
+  };
+  if (review) {
+    workDoc.entries.push({
+      employeeId: QUALITY_EMP.id, employeeName: QUALITY_EMP.name, role: 'review',
+      topic: 'مراجعة: ' + ideasTitle, model: review.model, text: review.text, at: nowIso, atText: stamp(now)
+    });
+  }
+  if (!DRY) {
+    try {
+      await writeDoc(token, 'reports/' + COMPANY + '/employeeWork/' + date, workDoc);
+      console.log('كُتب مستند العمل: reports/' + COMPANY + '/employeeWork/' + date + ' (' + workDoc.entries.length + ' مخرج)');
+    } catch (e) {
+      console.error('تعذّر كتابة مستند العمل تحت reports: ' + e.message);
+      throw e;
+    }
+  }
+
   /* 3) الكتابة في التطبيق */
   const ideasTaskId = nextTaskId(tasks, 0);
   const ideasTask = baseTask({
@@ -493,10 +519,18 @@ async function main() {
     })]);
   }
 
+  /* كتابة المهمة مباشرة قد ترفضها القواعد الحالية (الأتمتة تكتب تحت reports فقط).
+     لا نُسقط التشغيل بسببها: مستند العمل أعلاه هو المصدر الذي يقرأه التطبيق. */
+  let directWrites = 0;
   for (const d of docs) {
     if (DRY) { console.log('(dry-run) كان سيُكتب: ' + d[0] + ' — ' + d[1].title); continue; }
-    await writeDoc(token, d[0], d[1]);
-    console.log('كُتب: ' + d[0]);
+    try {
+      await writeDoc(token, d[0], d[1]);
+      directWrites++;
+      console.log('كُتب مباشرة: ' + d[0]);
+    } catch (e) {
+      console.log('تخطّي الكتابة المباشرة (القواعد لا تسمح للأتمتة بذلك): ' + d[0] + ' — ' + String(e.message).slice(0, 120));
+    }
   }
 
   /* سجل التشغيل: تحت reports مسموح للأتمتة بالكتابة أصلًا */
@@ -508,8 +542,8 @@ async function main() {
   };
   if (!DRY) await writeDoc(token, 'reports/' + COMPANY + '/runs/' + runId, runDoc);
 
-  console.log('\nالخلاصة: ' + (review ? 'مخرجان حقيقيان' : 'مخرج واحد') + ' في التطبيق تحت المهمة ' +
-    docs.filter(function (d) { return d[0].indexOf('/tasks/') > 0; }).map(function (d) { return d[1].id; }).join(' و ') + '.');
+  console.log('\nالخلاصة: ' + (review ? 'مخرجان حقيقيان' : 'مخرج واحد') + '. مستند العمل مكتوب تحت reports، و' +
+    (directWrites ? 'كتابة مباشرة للمهام: ' + directWrites : 'لا كتابة مباشرة للمهام (التطبيق سيُنشئها عند الفتح)'));
 }
 
 async function recordFailure(token, e, stage, nowIso, runId) {
@@ -531,6 +565,18 @@ async function recordFailure(token, e, stage, nowIso, runId) {
     description: 'تشغيل ' + runId + ' توقف في مرحلة: ' + (stage === 'ideas' ? IDEAS_EMP.name + ' (الأفكار)' : QUALITY_EMP.name + ' (الجودة)') + '. ' + String(e.message).slice(0, 600)
   });
   if (DRY) { console.log('(dry-run) كانت ستُسجَّل مشكلة: ' + title + ' — ' + e.message); return; }
+  /* لا مخرج اليوم: نكتب مستند العمل بحالة فشل صريحة، فيقوله التطبيق بدل أن يعرض فراغًا */
+  if (stage === 'ideas') {
+    try {
+      await writeDoc(token, 'reports/' + COMPANY + '/employeeWork/' + dayKey(new Date(nowIso)), {
+        date: dayKey(new Date(nowIso)), runId: runId, at: nowIso, company: COMPANY,
+        source: 'ai_employee', ok: false, quota: quota, stage: stage,
+        employeeId: IDEAS_EMP.id, employeeName: IDEAS_EMP.name, model: MODEL,
+        error: String(e.message).slice(0, 400), entries: []
+      });
+      console.log('كُتب مستند العمل بحالة فشل صريحة تحت reports.');
+    } catch (w) { console.error('تعذّر كتابة مستند الفشل: ' + w.message); }
+  }
   try {
     await writeDoc(token, 'companies/' + COMPANY + '/problems/' + doc.id, doc);
     console.log('سُجّلت مشكلة في التطبيق: ' + title);
