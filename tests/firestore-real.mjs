@@ -147,8 +147,36 @@ export class RealFirestore {
     catch (e) { if (e.code !== 'not-found') throw e; }
   }
 
+  /* مسار الشركة الجذري: companies/{uid} (يستخدمه الترحيل فقط) */
+  async getRoot(uid) {
+    try {
+      const d = await this._fetch(`${BASE}/companies/${uid}`);
+      return { exists: true, data: () => decDoc(d), updateTime: d.updateTime };
+    } catch (e) {
+      if (e.code === 'not-found') return { exists: false, data: () => null, updateTime: null };
+      throw e;
+    }
+  }
+
+  async setRoot(uid, obj) {
+    await this._fetch(`${BASE}/companies/${uid}`, { method: 'PATCH', body: JSON.stringify(encDoc(obj)) });
+  }
+
   collection(name) {
     const self = this;
+    if (name === 'companies') {
+      return {
+        doc(uid) {
+          return {
+            __root: uid,
+            get: () => self.getRoot(uid),
+            set: (o) => self.setRoot(uid, o),
+            collection: (sub) => self.collection(sub)
+          };
+        },
+        get: () => Promise.resolve({ docs: [] })
+      };
+    }
     return {
       doc(id) {
         return {
