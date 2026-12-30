@@ -61,7 +61,7 @@ NX.showAuth = function (mode, err) {
   const body = document.getElementById('authBody');
   const cloudOK = NX.cloud && NX.cloud.available && NX.cloud.available();
   const cloudNote = cloudOK ? '' : '<div class="auth-err">تعذّر تحميل مكتبة السحابة الآن. يمكنك المتابعة بنسخة هذا الجهاز.</div>';
-  const localNote = cloudOK ? '' : '<div class="auth-foot"><a href="#" id="localGo">متابعة بنسخة هذا الجهاز</a></div>';
+  const localNote = '';
 
   if (mode === 'loading') {
     body.innerHTML = '<div class="auth-title">NEXUS OFFICE</div>' +
@@ -101,12 +101,15 @@ NX.showAuth = function (mode, err) {
         NX.state.owner.createdAt = NX.state.owner.createdAt || NX.now();
         NX.state.owner.lastLogin = NX.now();
         NX.state.settings.report = Object.assign({ enabled: true }, NX.state.settings.report || {}, { email: email });
+        NX.store.uid = uid;
+        NX.store.ready = true;
+        NX.store._snap = { meta: {}, cols: {} };
         NX.log('أنشأ حساب الشركة', 'owner', 'OWNER', email);
         NX.save();
-        return NX.cloud.flush();
+        return NX.store.flush();
       }).then(function () {
         NX.recalcAll();
-        NX.cloud.watch(NX.state.owner.uid, function () { NX.go(NX.ui.screen); NX.toast('تم تحديث البيانات من جهاز آخر', 'ok'); });
+        NX.store.watch(NX.storeRemoteChange);
         NX.startApp();
         NX.toast('تم إنشاء الشركة وحفظها في السحابة', 'ok');
       }).catch(function (e) {
@@ -133,20 +136,26 @@ NX.showAuth = function (mode, err) {
     NX.showAuth('loading');
     NX.cloud.signIn(email, pass).then(function (cred) {
       const uid = cred.user.uid;
-      return NX.cloud.pull(uid).then(function (remote) {
-        if (remote) NX.state = NX.migrate(remote);
-        else {
-          if (!NX.state) NX.state = NX.blankState();
-          NX.state.owner.email = NX.state.owner.email || email;
-          NX.state.owner.uid = uid;
+      return NX.store.load(uid).then(function (assembled) {
+        if (assembled && assembled.owner) {
+          NX.state = NX.migrate(assembled);
+          NX.store._snap = NX.store.snapshot(NX.state);
+          NX.state.owner.lastLogin = NX.now();
+          NX.save();
+          return null;
         }
+        /* لا توجد شركة في السحابة لهذا الحساب: ارفع ما على هذا الجهاز إن وجد */
+        if (!NX.state || !NX.state.owner || !NX.state.owner.name) NX.state = NX.blankState();
+        NX.state.owner.email = NX.state.owner.email || email;
+        NX.state.owner.uid = uid;
         NX.state.owner.lastLogin = NX.now();
+        NX.store._snap = { meta: {}, cols: {} };
         NX.save();
-        return NX.cloud.flush();
+        return NX.store.flush();
       });
     }).then(function () {
       NX.recalcAll();
-      NX.cloud.watch(NX.state.owner.uid, function () { NX.go(NX.ui.screen); NX.toast('تم تحديث البيانات من جهاز آخر', 'ok'); });
+      NX.store.watch(NX.storeRemoteChange);
       NX.startApp();
     }).catch(function (e) {
       NX.showAuth('login', NX.cloud.errorText(e));
@@ -166,8 +175,6 @@ NX.showAuth = function (mode, err) {
       NX.showAuth('login', NX.cloud.errorText(er));
     });
   });
-  const lg = document.getElementById('localGo');
-  if (lg) lg.addEventListener('click', function (e) { e.preventDefault(); NX.startApp(); });
 };
 
 NX.act.changePass = function () {
@@ -200,6 +207,18 @@ NX.act.changePass = function () {
 };
 
 /* ---------------- تشغيل التطبيق ---------------- */
+/* تغيّر قادم من جهاز آخر: أعد رسم الشاشة الحالية مرة واحدة */
+NX._remoteTimer = null;
+NX.storeRemoteChange = function () {
+  clearTimeout(NX._remoteTimer);
+  NX._remoteTimer = setTimeout(function () {
+    if (document.getElementById('app').hidden) return;
+    NX.recalcAll();
+    NX.go(NX.ui.screen);
+    NX.toast('تم تحديث البيانات من جهاز آخر', 'ok');
+  }, 700);
+};
+
 NX.startApp = function () {
   document.getElementById('authGate').hidden = true;
   document.getElementById('app').hidden = false;
@@ -419,21 +438,23 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     NX.cloud.user = user;
     NX.showAuth('loading');
-    NX.cloud.pull(user.uid).then(function (remote) {
-      if (remote) NX.state = NX.migrate(remote);
-      else {
+    NX.store.load(user.uid).then(function (assembled) {
+      if (assembled && assembled.owner) {
+        NX.state = NX.migrate(assembled);
+        NX.store._snap = NX.store.snapshot(NX.state);
+        NX.state.owner.lastLogin = NX.now();
+        NX.save();
+      } else {
+        if (!NX.state || !NX.state.owner || !NX.state.owner.name) NX.state = NX.blankState();
         NX.state.owner.email = NX.state.owner.email || user.email || '';
         NX.state.owner.uid = user.uid;
         NX.state.owner.lastLogin = NX.now();
+        NX.store._snap = { meta: {}, cols: {} };
         NX.save();
-        return NX.cloud.flush();
+        NX.store.flush();
       }
-    }).then(function () {
       NX.recalcAll();
-      NX.cloud.watch(NX.state.owner.uid, function () {
-        NX.go(NX.ui.screen);
-        NX.toast('تم تحديث البيانات من جهاز آخر', 'ok');
-      });
+      NX.store.watch(NX.storeRemoteChange);
       NX.startApp();
     }).catch(function (e) {
       NX.showAuth('login', NX.cloud.errorText(e));

@@ -395,3 +395,5 @@ p{margin:0 0 8px}
 /* شرائح المستوى لا تتكسر على سطرين داخل الجداول */
 .level-chip{white-space:nowrap}
 @media (max-width:860px){ .tbl td .level-chip{display:inline-block} }
+
+.build-line{font-size:10px;color:#7d8aa3;padding:2px 0 6px;letter-spacing:.2px}

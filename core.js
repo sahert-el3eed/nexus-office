@@ -111,7 +111,7 @@ NX.save = function () {
     NX.state.updatedAt = NX.now();
     localStorage.setItem(NX.APP.storageKey, JSON.stringify(NX.state));
     NX.updateStorageLine();
-    if (NX.cloud && NX.cloud.queue) NX.cloud.queue(NX.state);
+    if (NX.store && NX.store.queue) NX.store.queue(NX.state);
     return true;
   } catch (err) {
     NX.toast('تعذّر الحفظ في المتصفح: ' + err.message, 'err');
@@ -157,8 +157,8 @@ NX.updateStorageLine = function () {
   let bytes = 0;
   try { bytes = new Blob([localStorage.getItem(NX.APP.storageKey) || '']).size; } catch (e) { bytes = 0; }
   const kb = (bytes / 1024).toFixed(1);
-  const cloud = (NX.cloud && NX.cloud.statusText) ? NX.cloud.statusText() : 'وضع محلي';
-  el.textContent = cloud + ' · نسخة محلية ' + kb + ' كيلوبايت';
+  const cloud = (NX.store && NX.store.statusText) ? NX.store.statusText() : 'وضع محلي';
+  el.textContent = cloud + ' · نسخة محلية ' + kb + ' كيلوبايت · إصدار ' + NX.BUILD;
 };
 
 /* ---------------- السجل والتنبيهات ---------------- */

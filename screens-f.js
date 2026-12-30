@@ -147,7 +147,10 @@ NX.register('settings', {
       '<dt>البريد</dt><dd dir="ltr">' + NX.esc(NX.state.owner.email || '—') + '</dd>' +
       '<dt>آخر دخول</dt><dd>' + NX.fmtDateTime(NX.state.owner.lastLogin) + '</dd></div>' +
       '<button class="btn mt-s" data-act="changePass">تغيير كلمة السر</button>' +
-      '<div class="hint mt-s">حساب الشركة واحد ويُستخدم على كل الأجهزة. من يملك كلمة السر يرى بيانات الشركة.</div></div></div>';
+      '<div class="hint mt-s">حساب الشركة واحد ويُستخدم على كل الأجهزة. من يملك كلمة السر يرى بيانات الشركة.</div>' +
+      '<div class="kv mt-s"><dt>إصدار التطبيق</dt><dd>' + NX.esc(NX.BUILD) + ' · ' + NX.esc(NX.BUILD_DATE) + '</dd>' +
+      '<dt>المستودع</dt><dd dir="ltr"><a href="' + NX.attr(NX.REPO) + '" target="_blank" rel="noopener">sahert-el3eed/nexus-office</a></dd></div>' +
+      '<div class="hint mt-s">التحقق الحقيقي للصلاحيات في قواعد Firestore على السيرفر: كل شركة تقرأ وتكتب مستنداتها فقط. تبديل المالك/المدير داخل الواجهة ليس صلاحية أمنية، بل تسجيل لمن يقوم بالإجراء.</div></div></div>';
 
     html += '<div class="card mt"><div class="card-h"><h3>التقارير والجدولة</h3></div>' +
       '<div class="kv"><dt>موعد التقرير</dt><dd>' + NX.esc(s.reportHour) + ' · ' + NX.esc(s.reportTimezone) + '</dd>' +

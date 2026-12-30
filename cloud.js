@@ -167,7 +167,9 @@ NX.cloud.loadReport = function (uid) {
   NX.cloud.db.collection('reports').doc(uid).collection('daily').orderBy('date', 'desc').limit(1).get()
     .then(function (snap) {
       if (snap.empty) return;
-      NX.cloud.lastReport = snap.docs[0].data().generatedAt || null;
+      const d = snap.docs[0].data() || {};
+      NX.cloud.lastReport = d.generatedAt || null;
+      NX.cloud.lastDelivery = d.delivery || 'stored';
       const el = document.getElementById('lastReportLine');
       if (el && NX.cloud.lastReport) el.textContent = NX.fmtDateTime(NX.cloud.lastReport);
     }).catch(function () {});
@@ -189,10 +191,9 @@ NX.cloud.statusText = function () {
 };
 
 NX.cloud.updateBadge = function () {
-  const el = document.getElementById('cloudLine');
-  if (!el) return;
-  el.textContent = NX.cloud.statusText();
-  el.classList.toggle('off', !NX.cloud.online || !NX.cloud.ready);
+  const el = document.getElementById('storageLine');
+  if (el) el.classList.toggle('off', !(NX.store && NX.store.online));
+  if (NX.updateStorageLine) NX.updateStorageLine();
 };
 
 NX.cloud.errorText = function (err) {
