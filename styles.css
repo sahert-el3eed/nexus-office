@@ -335,6 +335,50 @@ p{margin:0 0 8px}
   .crumb{max-width:38%;font-size:13px}
   .page-head h1{font-size:19px}
 }
+
+/* ============================================================
+   1.10.0 — قراءة وتسلسل بصري على الهاتف
+   الأرقام أصغر قليلًا، العناوين أوضح، الأسطر أوسع للعربية،
+   وجدول المهام يصبح بطاقات على عرض الهاتف.
+   ============================================================ */
+.page-head h1{font-size:21px;line-height:1.4;letter-spacing:-.2px}
+.page-head .sub{font-size:12.5px;line-height:1.75;color:#5b6b85}
+.kpi .k-label{font-size:12px;font-weight:600;color:#3d4c66;letter-spacing:0;line-height:1.5}
+.kpi .k-val{font-size:27px;line-height:1.15;letter-spacing:-.5px}
+.kpi .k-sub{font-size:11px;line-height:1.6;color:#7c8aa0;margin-top:3px}
+.tbl td{line-height:1.7}
+.small{line-height:1.75}
+.modal-body p,.modal-body .small{line-height:1.9}
+.ai-mark{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;background:#f4f8ff;border:1px solid #dbe6f8;
+  color:#3a5a8c;border-radius:12px;padding:7px 11px;font-size:11.5px;line-height:1.6;margin:0 0 12px}
+.ai-mark b{font-weight:700;color:#1b3a6b;background:#e3ecfb;border-radius:999px;padding:2px 9px}
+.nav-item{min-height:42px}
+.nav-group{color:#8fa5c6}
+
+@media (max-width:560px){
+  .grid.g4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .kpi{padding:11px 12px;border-radius:12px}
+  .kpi .k-val{font-size:23px}
+  .kpi .k-sub{font-size:10.5px;line-height:1.55}
+  .topbar{padding:8px 10px;gap:6px}
+  .topbar .crumb{font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32vw}
+  .icon-btn{width:34px;height:34px;border-radius:9px}
+  .icon-btn .ico-svg{width:18px;height:18px}
+  .toast-root{bottom:78px;inset-inline:10px}
+  .page-head{gap:10px;margin-bottom:14px}
+  .page-head h1{font-size:19.5px}
+  .tbl-cards{display:block}
+  .tbl-cards thead{display:none}
+  .tbl-cards tbody{display:block}
+  .tbl-cards tbody tr{display:block;border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin:0 10px 9px;background:#fff}
+  .tbl-cards tbody td{display:flex;align-items:center;justify-content:space-between;gap:10px;border:0;padding:2px 0;white-space:normal;text-align:start}
+  .tbl-cards tbody td::before{content:attr(data-l);font-size:10.5px;color:#8b98ad;flex:0 0 auto}
+  .tbl-cards tbody td.t-title{font-size:14.5px;font-weight:700;color:var(--navy);padding:0 0 7px;display:block}
+  .tbl-cards tbody td.t-title::before{content:none}
+  .tbl-cards tbody td.t-id{font-size:10.5px;color:#9aa6b8;justify-content:flex-start}
+  .tbl-cards tbody td.t-id::before{content:none}
+}
+
 @media print{.sidebar,.topbar,.drawer{display:none}.app{grid-template-columns:1fr}}
 
 /* ===== المقر الافتراضي 3D ===== */

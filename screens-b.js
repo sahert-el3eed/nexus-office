@@ -30,10 +30,10 @@ NX.renderTaskModal = function (id) {
     '<span class="mono xs">' + NX.esc(t.id) + '</span>' +
     (NX.isOverdue(t) ? '<span class="badge-i b-critical">متأخرة</span>' : '') + '</div>';
   if (t.source === 'ai_employee') {
-    body += '<div class="small muted" style="margin:-2px 0 10px">مخرج آلي — ' + NX.esc(t.createdByName || 'موظف') +
+    body += '<div class="ai-mark"><b>مخرج آلي</b><span>' + NX.esc(t.createdByName || 'موظف') +
       (t.aiModel ? ' · نموذج ' + NX.esc(t.aiModel) : '') +
       (t.createdAt ? ' · ' + NX.esc(NX.fmtDate(t.createdAt)) : '') +
-      ' · لم يُحرَّر بشريًا</div>';
+      ' · لم يُحرَّر بشريًا</span></div>';
   }
   body += '<div class="tabs">' + tabs.map(function (x) {
     return '<button class="tab ' + (tab === x[0] ? 'active' : '') + '" data-act="taskTab" data-id="' + NX.attr(id) + '" data-tab="' + x[0] + '" type="button">' + NX.esc(x[1]) + '</button>';

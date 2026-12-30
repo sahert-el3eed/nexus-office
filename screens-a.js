@@ -287,20 +287,20 @@ NX.register('tasks', {
     if (!list.length) {
       html += NX.empty(NX.state.tasks.length ? 'لا مهام تطابق الفلتر' : 'لا توجد مهام مسجّلة. أنشئ مهمة وحدّد الموظف والموعد النهائي.', '▤');
     } else {
-      html += '<table class="tbl"><thead><tr><th>المعرف</th><th>العنوان</th><th>الموظف</th><th>الحالة</th><th>الأولوية</th>' +
+      html += '<table class="tbl tbl-cards"><thead><tr><th>المعرف</th><th>العنوان</th><th>الموظف</th><th>الحالة</th><th>الأولوية</th>' +
         '<th>الموعد النهائي</th><th>التقدّم</th><th>المشروع</th></tr></thead><tbody>';
       list.forEach(function (t) {
         const emp = NX.personById(t.assigneeId);
         const prj = NX.projectById(t.projectId);
         html += '<tr class="clickable" data-act="openTask" data-id="' + NX.attr(t.id) + '">' +
-          '<td class="mono">' + NX.esc(t.id) + '</td>' +
-          '<td><strong>' + NX.esc(t.title) + '</strong></td>' +
-          '<td class="small">' + NX.esc(emp ? emp.name : '—') + '</td>' +
-          '<td>' + NX.statusBadge(t.status) + '</td>' +
-          '<td>' + NX.priorityBadge(t.priority) + '</td>' +
-          '<td class="small">' + NX.fmtDate(t.deadline) + (NX.isOverdue(t) ? ' <span class="badge-i b-critical">متأخرة</span>' : '') + '</td>' +
-          '<td style="min-width:90px">' + NX.progressBar(t.progress) + '</td>' +
-          '<td class="small">' + NX.esc(prj ? prj.title : '—') + '</td></tr>';
+          '<td class="mono t-id" data-l="المعرف">' + NX.esc(t.id) + '</td>' +
+          '<td class="t-title"><strong>' + NX.esc(t.title) + '</strong></td>' +
+          '<td class="small" data-l="الموظف">' + NX.esc(emp ? emp.name : '—') + '</td>' +
+          '<td data-l="الحالة">' + NX.statusBadge(t.status) + '</td>' +
+          '<td data-l="الأولوية">' + NX.priorityBadge(t.priority) + '</td>' +
+          '<td class="small" data-l="الموعد">' + NX.fmtDate(t.deadline) + (NX.isOverdue(t) ? ' <span class="badge-i b-critical">متأخرة</span>' : '') + '</td>' +
+          '<td style="min-width:90px" data-l="التقدّم">' + NX.progressBar(t.progress) + '</td>' +
+          '<td class="small" data-l="المشروع">' + NX.esc(prj ? prj.title : '—') + '</td></tr>';
       });
       html += '</tbody></table>';
     }
