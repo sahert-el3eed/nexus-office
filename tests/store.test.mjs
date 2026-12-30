@@ -608,8 +608,34 @@ async function test16() {
     'conflicts=' + A.store.conflicts.length + ' rev=' + server._rev + ' lastOp=' + server._lastOp);
 }
 
+/* ============================================================
+   17) تهيئة مزدوجة عند أول تشغيل: لا تعارضات وهمية
+   ============================================================ */
+async function test17() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-17');
+  const meta = { owner: { name: 'إياد', uid: UID, email: 'x@y.z' }, settings: { reportHour: '12:00' }, director: { name: 'حازم' }, schema: 1 };
+  const A = makeSandbox(db, makeStorage());
+  A.store.uid = UID; A.store.ready = true;
+  A.store._synced = { meta: {}, cols: {} };
+  A.store._syncedUid = UID;
+  A.state = stateWith(meta, { tasks: [{ id: 'TSK-0001', title: 'أول مهمة' }] });
+  await A.__flushAll();
+  const firstRev = db.get('tasks', 'TSK-0001')._rev;
+  /* التهيئة الثانية كما يفعل مسار تسجيل الدخول الثاني في app.js:
+     تصفير اللقطة + تعديل حقيقي في الحالة (سطر نشاط) */
+  A.store._snap = { meta: {}, cols: {} };
+  A.state.activity.unshift({ id: 'act-1', ts: '2026-01-01T00:00:00.000Z', action: 'أنشأ الشركة' });
+  A.state.tasks[0].title = 'تعديل بعد التهيئة';
+  A.store.queue(A.state);
+  await A.__flushAll();
+  const second = db.get('tasks', 'TSK-0001');
+  check('17. التهيئة المزدوجة عند أول تشغيل لا تُنتج تعارضات وهمية',
+    A.store.conflicts.length === 0 && firstRev === 1 && second._rev === 2 && second.title === 'تعديل بعد التهيئة',
+    'conflicts=' + A.store.conflicts.length + ' rev=' + second._rev);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
@@ -617,7 +643,7 @@ if (REAL) {
   REAL_DB = new RealFirestore(user.idToken, user.uid);
   REAL_DB.__uid = user.uid;
   console.log('Firestore حقيقي — حساب اختبار مؤقت: ' + user.email + ' (' + user.uid + ')');
-  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
+  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
   globalThis.__REAL_USER = user;
 }
 const chosen = only ? tests.filter((t, i) => only.includes(i + 1)) : tests;
