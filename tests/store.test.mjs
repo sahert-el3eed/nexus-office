@@ -591,8 +591,25 @@ async function test15() {
     'conflicts=' + C.store.conflicts.length + ' local=' + (cnf && cnf.local && cnf.local.title));
 }
 
+/* ============================================================
+   16) إعادة كتابة محتواها مطابق للسيرفر: ليست تعارضًا ولا كتابة زائدة
+   ============================================================ */
+async function test16() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-16');
+  const meta = await seedMeta(db, UID);
+  const same = { id: 'TSK-0001', title: 'نفس المحتوى', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed', _lastOp: 'op-seed' };
+  await db.seed('tasks', 'TSK-0001', same);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(same)] });
+  A.store._synced = { meta: clone(meta), cols: {} };   /* لا نسخة معروفة محليًا */
+  await A.__flushAll();
+  const server = db.get('tasks', 'TSK-0001');
+  check('16. كتابة مطابقة لمحتوى السيرفر لا تُنتج تعارضًا ولا كتابة زائدة',
+    A.store.conflicts.length === 0 && server._rev === 1 && server._lastOp === 'op-seed',
+    'conflicts=' + A.store.conflicts.length + ' rev=' + server._rev + ' lastOp=' + server._lastOp);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
@@ -600,7 +617,7 @@ if (REAL) {
   REAL_DB = new RealFirestore(user.idToken, user.uid);
   REAL_DB.__uid = user.uid;
   console.log('Firestore حقيقي — حساب اختبار مؤقت: ' + user.email + ' (' + user.uid + ')');
-  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
+  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
   globalThis.__REAL_USER = user;
 }
 const chosen = only ? tests.filter((t, i) => only.includes(i + 1)) : tests;

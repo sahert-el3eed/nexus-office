@@ -365,6 +365,18 @@ NX.store.decide = function (op, server, now, by) {
     return { action: 'already', key: key, server: NX.store.clean(server) };
   }
 
+  /* كتابة محتواها مطابق لما في السيرفر ليست تعارضًا ولا تُكتب مرة أخرى */
+  if (server && op.type !== 'delete') {
+    const strip = function (x) {
+      const o = NX.store.clean(x || {});
+      ['_rev', '_updAt', '_by', '_lastOp'].forEach(function (k) { delete o[k]; });
+      return o;
+    };
+    if (NX.store.same(strip(op.data), strip(server))) {
+      return { action: 'already', key: key, server: NX.store.clean(server) };
+    }
+  }
+
   if (op.type !== 'delete') {
     if (server && serverRev !== knownRev) {
       return { action: 'conflict', key: key, conflict: NX.store.makeConflict(op, server, 'stale-write', now, by) };
