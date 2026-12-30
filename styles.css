@@ -378,6 +378,8 @@ p{margin:0 0 8px}
   .tbl-cards tbody td.t-id{font-size:10.5px;color:#9aa6b8;padding-bottom:6px;letter-spacing:.3px}
   .tbl-cards tbody td.t-id::before{content:none}
   html,body{overflow-x:hidden}
+  .modal,.modal-head,.modal-body,.modal-foot{min-width:0;max-width:100%}
+  .modal-body{overflow-wrap:anywhere;word-break:break-word}
   .modal-back{padding:10px}
   .modal{width:100%;max-width:100%;max-height:92vh;border-radius:14px}
   .modal-head{padding:12px 14px}
