@@ -397,3 +397,7 @@ p{margin:0 0 8px}
 @media (max-width:860px){ .tbl td .level-chip{display:inline-block} }
 
 .build-line{font-size:10px;color:#7d8aa3;padding:2px 0 6px;letter-spacing:.2px}
+
+.storage-line.sync-ok{color:#2f8f5b}
+.storage-line.sync-busy{color:#b07a1f}
+.storage-line.sync-bad{color:#b23b3b}

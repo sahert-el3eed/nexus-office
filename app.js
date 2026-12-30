@@ -141,8 +141,16 @@ NX.showAuth = function (mode, err) {
       const uid = cred.user.uid;
       return NX.store.load(uid).then(function (assembled) {
         if (assembled && assembled.owner) {
-          NX.state = NX.migrate(assembled);
-          NX.store._snap = NX.store.snapshot(NX.state);
+          const cached = NX.load();
+          if (NX.store.hasPending(uid) && cached) {
+            /* تعديلات لم تُرفع بعد: نُزاوجها مع السحابة بدل استبدالها */
+            NX.state = NX.migrate(NX.store.reconcile(cached, assembled));
+            NX.store.markPending();
+          } else {
+            NX.state = NX.migrate(assembled);
+          }
+          NX.store._snap = NX.store.snapshot(assembled);
+          NX.state.owner.uid = uid;
           NX.state.owner.lastLogin = NX.now();
           NX.save();
           return null;
@@ -444,8 +452,15 @@ document.addEventListener('DOMContentLoaded', function () {
     NX.showAuth('loading');
     NX.store.load(user.uid).then(function (assembled) {
       if (assembled && assembled.owner) {
-        NX.state = NX.migrate(assembled);
-        NX.store._snap = NX.store.snapshot(NX.state);
+        const cached = NX.load();
+        if (NX.store.hasPending(user.uid) && cached) {
+          NX.state = NX.migrate(NX.store.reconcile(cached, assembled));
+          NX.store.markPending();
+        } else {
+          NX.state = NX.migrate(assembled);
+        }
+        NX.store._snap = NX.store.snapshot(assembled);
+        NX.state.owner.uid = user.uid;
         NX.state.owner.lastLogin = NX.now();
         NX.save();
       } else {

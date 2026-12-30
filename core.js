@@ -159,6 +159,11 @@ NX.updateStorageLine = function () {
   const kb = (bytes / 1024).toFixed(1);
   const cloud = (NX.store && NX.store.statusText) ? NX.store.statusText() : 'وضع محلي';
   el.textContent = cloud + ' · نسخة محلية ' + kb + ' كيلوبايت · إصدار ' + NX.BUILD;
+  const st = (NX.store && NX.store.status) || 'idle';
+  el.dataset.sync = st;
+  el.classList.toggle('sync-ok', st === 'synced');
+  el.classList.toggle('sync-busy', st === 'uploading' || st === 'local');
+  el.classList.toggle('sync-bad', st === 'failed' || st === 'offline');
 };
 
 /* ---------------- السجل والتنبيهات ---------------- */
