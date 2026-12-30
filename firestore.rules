@@ -1,0 +1,50 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // صاحب الشركة: هو نفسه مستخدم Firebase الخاص بالشركة
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // حساب الأتمتة (قراءة فقط) — لا يقرأ إلا الشركتين المصرّح له بهما
+    function isBot() {
+      return signedIn() && request.auth.uid == 'Bzsra0gnoBXlWisI1QrWqtUzZnr1';
+    }
+
+    function isKnownCompany(uid) {
+      return uid == 'NwEHKd6l5eUka03NJ7Aq7lNfwT22' || uid == 'p9eAV4VlLFQWJcQp8hiy9TfaZ3g1';
+    }
+
+    function canReadCompany(uid) {
+      return isOwner(uid) || (isBot() && isKnownCompany(uid));
+    }
+
+    // مستند الشركة وحقولها الوصفية
+    match /companies/{uid} {
+      allow get: if canReadCompany(uid);
+      allow create, update: if isOwner(uid);
+      allow delete: if false;
+
+      // بيانات الشركة: كل عنصر مستند مستقل في مجموعته
+      match /{col}/{docId} {
+        allow read: if canReadCompany(uid);
+        allow write: if isOwner(uid);
+      }
+    }
+
+    // مستندات التقرير اليومي: تُكتب من مهمة GitHub Actions فقط
+    match /reports/{uid}/{doc=**} {
+      allow read: if canReadCompany(uid);
+      allow write: if isBot() && isKnownCompany(uid);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

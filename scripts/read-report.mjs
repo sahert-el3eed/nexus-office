@@ -52,9 +52,9 @@ async function main() {
   if (!auth.ok) throw new Error('sign-in failed: ' + (await auth.text()).slice(0, 200));
   const token = (await auth.json()).idToken;
 
-  const list = await fetch(`${BASE}/companies?pageSize=50`, { headers: { authorization: `Bearer ${token}` } });
-  if (!list.ok) throw new Error('list companies failed: ' + (await list.text()).slice(0, 200));
-  const companies = ((await list.json()).documents || []).map(d => ({ uid: d.name.split('/').pop(), data: d.fields || {} }));
+  const uids = (process.env.FB_COMPANY_UIDS || 'NwEHKd6l5eUka03NJ7Aq7lNfwT22,p9eAV4VlLFQWJcQp8hiy9TfaZ3g1')
+    .split(',').map(x => x.trim()).filter(Boolean);
+  const companies = uids.map(uid => ({ uid }));
 
   const out = [];
   for (const c of companies) {

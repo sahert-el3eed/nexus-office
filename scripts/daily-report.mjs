@@ -63,12 +63,36 @@ async function signIn() {
 }
 
 async function listCompanies(token) {
-  const r = await fetch(`${BASE}/companies?pageSize=50`, { headers: { authorization: `Bearer ${token}` } });
-  if (!r.ok) throw new Error('فشل قراءة الشركات: ' + (await r.text()).slice(0, 300));
-  const j = await r.json();
-  return (j.documents || []).map(function (d) {
-    return { uid: d.name.split('/').pop(), data: docToObj(d) };
-  });
+  const uids = (process.env.FB_COMPANY_UIDS || 'NwEHKd6l5eUka03NJ7Aq7lNfwT22,p9eAV4VlLFQWJcQp8hiy9TfaZ3g1')
+    .split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+  const out = [];
+  for (const uid of uids) {
+    const r = await fetch(`${BASE}/companies/${uid}`, { headers: { authorization: `Bearer ${token}` } });
+    if (r.status === 404) { console.log('لا توجد شركة ' + uid); continue; }
+    if (!r.ok) throw new Error('فشل قراءة الشركة ' + uid + ': ' + (await r.text()).slice(0, 200));
+    out.push({ uid: uid, data: docToObj(await r.json()) });
+  }
+  return out;
+}
+
+/* يقرأ حالة الشركة من المجموعات المنفصلة، أو من المستند القديم إن لم تُرحَّل بعد */
+async function loadCompanyState(token, company) {
+  if (company.data && company.data.state) return company.data.state;
+  const meta = await fetch(`${BASE}/companies/${company.uid}/data/meta`, { headers: { authorization: `Bearer ${token}` } });
+  if (!meta.ok) return null;
+  const metaObj = docToObj(await meta.json());
+  const state = {};
+  for (const k of ['owner', 'settings', 'director', 'schema']) if (metaObj[k] !== undefined) state[k] = metaObj[k];
+  const cols = ['employees', 'tasks', 'projects', 'meetings', 'messages', 'reports', 'xpTx', 'approvals',
+    'knowledge', 'activity', 'notifications', 'problems', 'ideas', 'ideaEvals', 'devPlans', 'promotions',
+    'evaluations', 'channels'];
+  for (const col of cols) {
+    const r = await fetch(`${BASE}/companies/${company.uid}/${col}?pageSize=300`, { headers: { authorization: `Bearer ${token}` } });
+    if (!r.ok) { state[col] = []; continue; }
+    const j = await r.json();
+    state[col] = (j.documents || []).map(docToObj);
+  }
+  return state;
 }
 
 async function writeLog(token, uid, dateKey, payload) {
@@ -80,7 +104,7 @@ async function writeLog(token, uid, dateKey, payload) {
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body)
   });
-  if (!r.ok) console.error('تعذّر تسجيل الإرسال في Firestore: ' + (await r.text()).slice(0, 200));
+  if (!r.ok) throw new Error('تعذّر كتابة مستند التقرير في Firestore: ' + (await r.text()).slice(0, 300));
 }
 
 /* ---------- بناء التقرير من الحالة الحقيقية ---------- */
@@ -258,8 +282,8 @@ async function main() {
     return;
   }
   for (const c of companies) {
-    const state = c.data.state;
-    if (!state) { console.log('مستند بلا حالة: ' + c.uid); continue; }
+    const state = await loadCompanyState(token, c);
+    if (!state) { console.log('شركة بلا بيانات: ' + c.uid); continue; }
     const rep = buildReport(state, now);
     const date = dayKey(now);
     const text = reportText(rep, now);
@@ -273,7 +297,10 @@ async function main() {
       text,
       counts: rep.counts,
       timezone: 'Africa/Cairo',
-      source: 'github-actions'
+      source: 'github-actions',
+      delivery: 'stored',
+      deliveredAt: null,
+      gmailMessageId: null
     });
     console.log('كُتب تقرير ' + date + ' للشركة ' + c.uid + ' في reports/' + c.uid + '/daily/' + date);
     console.log('— نص التقرير —');
