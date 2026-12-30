@@ -61,6 +61,7 @@ export class RealFirestore {
   constructor(token, uid) {
     this.token = token; this.uid = uid; this.__reads = 0; this.__writes = 0; this.cache = new Map();
     this.__failNext = 0;        /* محاكاة انقطاع الشبكة: تفشل الكتابات القادمة */
+    this.__failConflictWrites = 0;  /* محاكاة فشل كتابة سجل التعارض */
     this.__dropOnce = false;    /* محاكاة ضياع الردّ: الكتابة تصل والسيرفر يردّ لكن الردّ لا يصل */
   }
   failNext(n = 1) { this.__failNext += n; }
@@ -129,6 +130,10 @@ export class RealFirestore {
   }
 
   async setDoc(col, id, obj) {
+    if (col === 'conflicts' && this.__failConflictWrites > 0) {
+      this.__failConflictWrites--;
+      throw Object.assign(new Error('conflict write failed'), { code: 'unavailable' });
+    }
     this.__writes++;
     this._cacheSet(col, id, obj);
     await this._fetch(`${BASE}/${this.docPath(col, id)}`, {

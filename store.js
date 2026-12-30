@@ -1,8 +1,8 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.8.1
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.0
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
-   ضمانات هذه الطبقة (1.8.1 — سلامة البيانات):
+   ضمانات هذه الطبقة (1.9.0 — سلامة البيانات):
    - كل كتابة تمرّ في معاملة Firestore: قراءة النسخة الحالية ثم كتابة
      مشروطة. لا توجد قراءة ثم set() منفصلة. المراجعة (_rev) هي الشرط.
    - معرّف عملية ثابت (_opId) لكل تغيير: إعادة المحاولة بعد مهلة لا تُطبّق
@@ -33,6 +33,8 @@ NX.store = {
   _unsubs: [],
   _applyingRemote: false,
   _pendingKey: 'nexus.pending.v2',
+  _outboxKey: 'nexus.conflicts.outbox.v1',
+  _outboxTimer: null,
   _opsKey: 'nexus.ops.v1',
   _deviceKey: 'nexus.device.v1'
 };
@@ -233,7 +235,12 @@ NX.store._load = function (uid) {
     NX.store.lastSync = NX.now();
     NX.store._synced = NX.store.snapshot(assembled);
     NX.store.status = 'synced';
-    return NX.store.loadConflicts().then(function () { return assembled; });
+    return NX.store.loadConflicts().then(function () {
+      /* تعارضات محفوظة محليًا ولم تُثبَّت في السحابة: تُعرض فورًا وتُعاد محاولة تثبيتها */
+      NX.store.outbox().forEach(function (c) { NX.store.addConflictLocal(c); });
+      NX.store.flushOutbox();
+      return assembled;
+    });
   });
 };
 
@@ -393,6 +400,19 @@ NX.store.decide = function (op, server, now, by) {
     return { action: 'already', key: key, server: NX.store.clean(server) };
   }
 
+  /* مستند الإعدادات فقط: فروق حقول حساب المالك (uid/lastLogin/createdAt) تُدمج
+     ولا تُعلن تعارضًا — لا تُفقد أي بيانات ولا تُدهس. لا يمتد هذا لأي مستند آخر. */
+  if (op.type === 'meta' && server && serverRev !== knownRev) {
+    const merged = NX.store.mergeMetaBookkeeping(op.data, server);
+    if (merged) {
+      merged._rev = serverRev + 1;
+      merged._updAt = now;
+      merged._by = by;
+      merged._lastOp = op.opId;
+      return { action: 'write', key: key, data: merged };
+    }
+  }
+
   /* كتابة محتواها مطابق لما في السيرفر ليست تعارضًا ولا تُكتب مرة أخرى */
   if (server && op.type !== 'delete') {
     const strip = function (x) {
@@ -425,6 +445,28 @@ NX.store.decide = function (op, server, now, by) {
   return { action: 'delete', key: key };
 };
 
+/* دمج حقول حساب المالك فقط: يُرجع نسخة مدموجة إذا كانت كل الفروق الأخرى معدومة */
+NX.store.META_BOOKKEEPING = ['uid', 'lastLogin', 'createdAt'];
+
+NX.store.mergeMetaBookkeeping = function (localMeta, serverMeta) {
+  const cleanOwner = function (m) {
+    const o = NX.store.clean(m || {});
+    ['_rev', '_updAt', '_by', '_lastOp'].forEach(function (k) { delete o[k]; });
+    if (o.owner && typeof o.owner === 'object') {
+      const owner = Object.assign({}, o.owner);
+      NX.store.META_BOOKKEEPING.forEach(function (k) { delete owner[k]; });
+      o.owner = owner;
+    }
+    return o;
+  };
+  if (!NX.store.same(cleanOwner(localMeta), cleanOwner(serverMeta))) return null;
+  const out = NX.store.clean(localMeta || {});
+  const so = (serverMeta && serverMeta.owner) || {};
+  out.owner = Object.assign({}, out.owner || {});
+  NX.store.META_BOOKKEEPING.forEach(function (k) { if (so[k] !== undefined) out.owner[k] = NX.store.clean(so[k]); });
+  return out;
+};
+
 NX.store.makeConflict = function (op, server, kind, now, by) {
   return {
     id: 'cnf-' + String(op.opId || NX.uid('op')).replace(/^op-/, ''),
@@ -445,6 +487,7 @@ NX.store.makeConflict = function (op, server, kind, now, by) {
     detectedBy: by,
     resolution: null,
     resolvedAt: null,
+    _rev: 1,
     schema: 1
   };
 };
@@ -491,8 +534,11 @@ NX.store.commit = function (ops) {
   };
 
   const run = function () {
-    if (db.runTransaction) return db.runTransaction(txWork);
-    return txWork({ get: function (r) { return r.get(); }, set: function (r, d) { return r.set(d); }, delete: function (r) { return r.delete(); } });
+    /* فشل مغلق: بلا معاملات لا تُكتب بيانات الشركة بقراءة ثم كتابة منفصلتين */
+    if (!db.runTransaction) {
+      return Promise.reject(Object.assign(new Error('transactions-required'), { code: 'failed-precondition' }));
+    }
+    return db.runTransaction(txWork);
   };
 
   let timedOut = false;
@@ -618,12 +664,79 @@ NX.store.loadConflicts = function () {
   }).catch(function () { return NX.store.conflicts; });
 };
 
-NX.store.saveConflict = function (cnf) {
-  NX.store.addConflictLocal(cnf);
-  if (!NX.cloud.db || !NX.store.uid) return Promise.resolve(cnf);
+NX.store.outbox = function () {
+  try { return JSON.parse(localStorage.getItem(NX.store._outboxKey) || '[]') || []; } catch (e) { return []; }
+};
+
+NX.store.saveOutbox = function (list) {
+  try { localStorage.setItem(NX.store._outboxKey, JSON.stringify(list)); } catch (e) {}
+};
+
+NX.store.outboxPut = function (cnf) {
+  const list = NX.store.outbox().filter(function (c) { return c.id !== cnf.id; });
+  list.push(NX.store.clean(cnf));
+  NX.store.saveOutbox(list);
+};
+
+NX.store.outboxDrop = function (id) {
+  NX.store.saveOutbox(NX.store.outbox().filter(function (c) { return c.id !== id; }));
+};
+
+/* تعارضات لم تُثبَّت في السحابة بعد — تُعرض وتُحفظ محليًا حتى تُثبَّت */
+NX.store.unsavedConflicts = function () { return NX.store.outbox().length; };
+
+NX.store.pushConflict = function (cnf) {
+  if (!NX.cloud.db || !NX.store.uid) return Promise.resolve(false);
   return NX.store.ref().collection(NX.store.CONFLICT_COL).doc(cnf.id).set(NX.store.clean(cnf))
-    .then(function () { return cnf; })
-    .catch(function (e) { NX.store.lastError = 'conflict-save-failed'; return cnf; });
+    .then(function () { return true; })
+    .catch(function () { NX.store.lastError = 'conflict-save-failed'; return false; });
+};
+
+NX.store.scheduleOutboxRetry = function () {
+  if (NX.store._outboxTimer) return;
+  NX.store._outboxTimer = setTimeout(function () {
+    NX.store._outboxTimer = null;
+    NX.store.flushOutbox();
+  }, 4000);
+};
+
+NX.store.flushOutbox = function () {
+  const list = NX.store.outbox();
+  if (!list.length) return Promise.resolve(true);
+  let chain = Promise.resolve(), failed = 0;
+  list.forEach(function (c) {
+    chain = chain.then(function () {
+      return NX.store.pushConflict(c).then(function (ok) {
+        if (ok) NX.store.outboxDrop(c.id); else failed++;
+      });
+    });
+  });
+  return chain.then(function () {
+    NX.store.updateUi();
+    if (failed) NX.store.scheduleOutboxRetry();
+    return failed === 0;
+  });
+};
+
+/* حفظ التعارض: محلي دائم أولًا (صندوق صادر) ثم السحابة.
+   لا يُزال من الصندوق إلا بعد تأكيد Firestore. */
+NX.store.saveConflict = function (cnf) {
+  const rec = NX.store.clean(cnf);
+  if (rec._rev === undefined) rec._rev = 1;
+  NX.store.addConflictLocal(rec);
+  NX.store.outboxPut(rec);
+  NX.store.updateUi();
+  return NX.store.pushConflict(rec).then(function (ok) {
+    if (ok) {
+      NX.store.outboxDrop(rec.id);
+      const i = NX.store.conflicts.findIndex(function (c) { return c.id === rec.id; });
+      if (i >= 0) NX.store.conflicts[i] = Object.assign({}, NX.store.conflicts[i], { _rev: rec._rev });
+    } else {
+      NX.store.scheduleOutboxRetry();
+    }
+    NX.store.updateUi();
+    return rec;
+  });
 };
 
 NX.store.unresolved = function () {
@@ -837,23 +950,61 @@ NX.store.stopWatch = function () {
 };
 
 /* ---------- حلّ التعارض ---------- */
+/* معرّف عملية ثابت لحسم التعارض: النتيجة غير المؤكدة تُطابَق لا تُكرَّر */
+NX.store.resolveOpId = function (id) {
+  const key = 'nexus.resolve.' + id;
+  let v = null;
+  try { v = localStorage.getItem(key); } catch (e) {}
+  if (!v) {
+    v = NX.uid('res');
+    try { localStorage.setItem(key, v); } catch (e) {}
+  }
+  return v;
+};
+
+/* حسم سجل التعارض نفسه بشرط المراجعة: لا يدهس حسمًا حدث على جهاز آخر */
+NX.store.markConflictResolved = function (cnf, patch) {
+  const ref = NX.store.ref().collection(NX.store.CONFLICT_COL).doc(cnf.id);
+  const db = NX.cloud.db;
+  if (!db || !db.runTransaction) {
+    return Promise.reject(Object.assign(new Error('transactions-required'), { code: 'failed-precondition' }));
+  }
+  return db.runTransaction(function (tx) {
+    return tx.get(ref).then(function (s) {
+      const server = s.exists ? s.data() : null;
+      if (!server) return { ok: false, reason: 'missing' };
+      const serverRev = server._rev || 0;
+      const knownRev = (cnf._rev || 0);
+      if (serverRev !== knownRev) return { ok: false, reason: 'moved', server: server };
+      const next = Object.assign({}, server, patch, { _rev: serverRev + 1, _updAt: NX.now() });
+      tx.set(ref, next);
+      return { ok: true, data: next };
+    });
+  }).then(function (r) {
+    if (!r.ok) {
+      if (r.reason === 'moved' && r.server) NX.store.addConflictLocal(r.server);
+      return r;
+    }
+    NX.store.addConflictLocal(r.data);
+    NX.store.outboxDrop(cnf.id);
+    NX.store.updateUi();
+    return r;
+  });
+};
+
 NX.store.resolveKeepCloud = function (cnf) {
-  const next = NX.store.clean(cnf);
-  next.status = 'resolved';
-  next.resolution = 'keep-cloud';
-  next.resolvedAt = NX.now();
-  return NX.store.saveConflict(next);
+  return NX.store.markConflictResolved(cnf, {
+    status: 'resolved', resolution: 'keep-cloud', resolvedAt: NX.now()
+  });
 };
 
 NX.store.resolveDefer = function (cnf) {
-  const next = NX.store.clean(cnf);
-  next.status = 'deferred';
-  next.resolution = 'deferred';
-  next.resolvedAt = NX.now();
-  return NX.store.saveConflict(next);
+  return NX.store.markConflictResolved(cnf, {
+    status: 'deferred', resolution: 'deferred', resolvedAt: NX.now()
+  });
 };
 
-/* استعادة نسختي = كتابة مشروطة بالمراجعة، لا دهس أعمى */
+/* استعادة نسختي = كتابة مشروطة بالمراجعة، بمعرّف عملية ثابت (آمنة التكرار) */
 NX.store.resolveRestoreMine = function (cnf) {
   const ref = NX.store.ref();
   const db = NX.cloud.db;
@@ -862,10 +1013,17 @@ NX.store.resolveRestoreMine = function (cnf) {
   const expectedRev = (cnf.remote && cnf.remote._rev) || 0;
   const now = NX.now();
   const by = NX.store.device();
+  const opId = NX.store.resolveOpId(cnf.id);
+
+  if (!db || !db.runTransaction) {
+    return Promise.reject(Object.assign(new Error('transactions-required'), { code: 'failed-precondition' }));
+  }
 
   const txWork = function (tx) {
     return tx.get(dref).then(function (s) {
       const server = s.exists ? s.data() : null;
+      /* نُفّذت الاستعادة سابقًا بنفس العملية؟ لا نُكرّرها */
+      if (server && server._lastOp === opId) return { ok: true, data: NX.store.clean(server), already: true };
       const serverRev = (server && server._rev) || 0;
       if (serverRev !== expectedRev) return { ok: false, server: server, serverRev: serverRev };
       if (cnf.local === null) { tx.delete(dref); return { ok: true, deleted: true }; }
@@ -873,24 +1031,17 @@ NX.store.resolveRestoreMine = function (cnf) {
       data._rev = serverRev + 1;
       data._updAt = now;
       data._by = by;
-      data._lastOp = NX.uid('op');
+      data._lastOp = opId;
       tx.set(dref, data);
       return { ok: true, data: data };
     });
   };
 
-  const run = function () {
-    if (db.runTransaction) return db.runTransaction(txWork);
-    return txWork({ get: function (r) { return r.get(); }, set: function (r, d) { return r.set(d); }, delete: function (r) { return r.delete(); } });
-  };
-
-  return run().then(function (res) {
+  return db.runTransaction(txWork).then(function (res) {
     if (!res.ok) {
-      /* السيرفر تغيّر مرة أخرى: نحدّث التعارض ونتركه غير محلول */
       const next = NX.store.clean(cnf);
       next.remote = NX.store.clean(res.server);
       next.serverRev = res.serverRev;
-      next.detectedAt = next.detectedAt || now;
       next.lastAttemptAt = now;
       return NX.store.saveConflict(next).then(function () { return { ok: false, reason: 'moved' }; });
     }
@@ -907,12 +1058,15 @@ NX.store.resolveRestoreMine = function (cnf) {
       if (i >= 0) list[i] = NX.store.clean(res.data); else list.push(NX.store.clean(res.data));
     }
     NX.store.clearOps([cnf.col + '/' + cnf.itemId]);
-    const next = NX.store.clean(cnf);
-    next.status = 'resolved';
-    next.resolution = 'restore-mine';
-    next.resolvedAt = now;
-    next.restoredRev = res.data ? res.data._rev : null;
-    return NX.store.saveConflict(next).then(function () { return { ok: true }; });
+    /* السجل يُحسم بشرط المراجعة؛ إن فشل يبقى التعارض ظاهرًا وقابلًا لإعادة المحاولة */
+    return NX.store.markConflictResolved(cnf, {
+      status: 'resolved', resolution: 'restore-mine', resolvedAt: now,
+      restoredRev: res.data ? res.data._rev : null
+    }).then(function (r) {
+      if (r && r.ok) return { ok: true };
+      NX.store.lastError = 'conflict-mark-failed';
+      return { ok: true, marked: false };
+    });
   });
 };
 
@@ -920,7 +1074,9 @@ NX.store.resolveRestoreMine = function (cnf) {
 NX.store.statusText = function () {
   if (!NX.store.ready) return 'وضع محلي: لا توجد جلسة سحابية';
   const open = NX.store.unresolved().length;
-  const tail = open ? ' · ' + open + ' تعارض غير محلول' : '';
+  const unsaved = NX.store.unsavedConflicts();
+  const tail = (open ? ' · ' + open + ' تعارض غير محلول' : '') +
+    (unsaved ? ' · ' + unsaved + ' تعارض غير محفوظ بعد' : '');
   switch (NX.store.status) {
     case 'uploading': return 'جارٍ الرفع إلى السحابة…' + tail;
     case 'local': return 'محفوظ محليًا — بانتظار الرفع' + tail;

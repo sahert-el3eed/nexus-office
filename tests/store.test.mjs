@@ -1,7 +1,8 @@
 /* ============================================================
-   اختبارات طبقة البيانات — NEXUS OFFICE 1.8.0
+   اختبارات طبقة البيانات — NEXUS OFFICE 1.9.0
    تُشغَّل بـ: node tests/store.test.mjs
-   15 سيناريو: السبعة السابقة + ثمانية لسلامة البيانات في 1.8.0.
+   العدد الفعلي للسيناريوهات يُولَّد في tests/RESULTS.md عبر scripts/test-report.mjs
+   (لا يُكتب باليد هنا حتى لا يتعارض مع الواقع).
    قاعدة الاختبار تحاكي دلالات Firestore: معاملات (runTransaction)
    تُقرأ فيها النسخ أولًا ثم تُكتب، وتُرفض وتُعاد إذا تغيّرت النسخة
    بين القراءة والكتابة. السيناريوهات التي تحتاج سيرفرًا حقيقيًا
@@ -30,6 +31,7 @@ function makeDb(opts = {}) {
 
   const db = {
     __failNextWrites: 0,
+    __failConflictWrites: 0,
     __txDelay: opts.txDelay || 0,
     __reads: 0,
     __writes: 0,
@@ -70,6 +72,10 @@ function makeDb(opts = {}) {
       set(obj) {
         return Promise.resolve().then(() => {
           const f = db._maybeFail(); if (f) return f;
+          if (db.__failConflictWrites > 0 && key.indexOf('/conflicts/') >= 0) {
+            db.__failConflictWrites--;
+            return Promise.reject(Object.assign(new Error('conflict write failed'), { code: 'unavailable' }));
+          }
           db.__writes++; data.set(key, clone(obj)); ver.set(key, (ver.get(key) || 0) + 1); return true;
         });
       },
@@ -634,8 +640,131 @@ async function test17() {
     'conflicts=' + A.store.conflicts.length + ' rev=' + second._rev);
 }
 
+/* ============================================================
+   18) فروق حقول حساب المالك في الإعدادات تُدمج ولا تُعلن تعارضًا
+   ============================================================ */
+async function test18() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-18');
+  const meta = await seedMeta(db, UID);
+  /* السحابة فيها owner.uid؛ النسخة المحلية كُتبت قبل ختم الحساب */
+  const cloudMeta = clone(meta);
+  cloudMeta._rev = 2;
+  cloudMeta.owner = Object.assign({}, cloudMeta.owner, { uid: UID, createdAt: '2026-01-01T00:00:00.000Z' });
+  await db.seed('meta', 'meta', cloudMeta);
+  const A = boot(db, UID, meta, makeStorage());
+  A.store._synced.meta = clone(meta);            /* نسخة قديمة بلا uid */
+  delete A.state.owner.uid;
+  await A.__flushAll();
+  const server = db.get('meta');
+  check('18. فروق حساب المالك في الإعدادات تُدمج: لا تعارض ويُحفظ uid',
+    A.store.conflicts.length === 0 && server.owner.uid === UID && server._rev === 3,
+    'conflicts=' + A.store.conflicts.length + ' uid=' + (server.owner && server.owner.uid) + ' rev=' + server._rev);
+}
+
+/* ============================================================
+   19) فرق حقيقي في الإعدادات يبقى تعارضًا (لم يتوسّع الدمج)
+   ============================================================ */
+async function test19() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-19');
+  const meta = await seedMeta(db, UID);
+  const cloudMeta = clone(meta);
+  cloudMeta._rev = 2;
+  cloudMeta.settings = Object.assign({}, cloudMeta.settings, { reportHour: '09:00' });
+  await db.seed('meta', 'meta', cloudMeta);
+  const A = boot(db, UID, meta, makeStorage());
+  A.store._synced.meta = clone(meta);
+  A.state.settings = Object.assign({}, A.state.settings, { reportHour: '18:00' });
+  await A.__flushAll();
+  const server = db.get('meta');
+  check('19. فرق حقيقي في الإعدادات يبقى تعارضًا ولم يُدهس',
+    A.store.conflicts.length === 1 && A.store.conflicts[0].col === 'meta' && server.settings.reportHour === '09:00',
+    'conflicts=' + A.store.conflicts.length + ' server=' + server.settings.reportHour);
+}
+
+/* ============================================================
+   20) تعارض لم يُثبَّت في السحابة: يبقى في صندوق صادر دائم ويُستعاد بعد إغلاق المتصفح
+   ============================================================ */
+async function test20() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-20');
+  const meta = await seedMeta(db, UID);
+  const storage = makeStorage();
+  const A = boot(db, UID, meta, storage, { tasks: [{ id: 'TSK-0001', title: 'محلي' }] });
+  A.store._synced.cols.tasks = [{ id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'x' }];
+  A.state.tasks[0].title = 'تعديل محلي';
+  db.__failConflictWrites = 5;   /* كتابة سجل التعارض نفسها تفشل */
+  A.store.applyRemote('tasks', 'TSK-0001', { id: 'TSK-0001', title: 'من الجهاز الآخر', _rev: 2, _updAt: '2026-01-02T00:00:00.000Z', _by: 'other' });
+  await sleep(60);
+  const unsaved = A.store.unsavedConflicts();
+  const statusWhileUnsaved = A.store.statusText();
+  /* المتصفح يُغلق ويُفتح بنفس التخزين */
+  const B = makeSandbox(db, storage);
+  B.store.uid = UID; B.store.ready = true;
+  B.store._synced = { meta: clone(meta), cols: {} };
+  B.store.outbox().forEach(function (c) { B.store.addConflictLocal(c); });
+  const recovered = B.store.conflicts[0];
+  db.__failConflictWrites = 0;
+  await B.store.flushOutbox();
+  const persisted = db.all('conflicts')[0];
+  check('20. تعارض غير محفوظ يبقى بعد إغلاق المتصفح ويُثبَّت لاحقًا',
+    unsaved === 1 && !!recovered && recovered.local.title === 'تعديل محلي' && recovered.remote.title === 'من الجهاز الآخر' && !!persisted && B.store.unsavedConflicts() === 0,
+    'unsaved=' + unsaved + ' recovered=' + !!recovered + ' persisted=' + !!persisted);
+  check('20ب. الحالة لا تُظهر «متزامن» صافيًا مع تعارض غير محفوظ',
+    statusWhileUnsaved.indexOf('غير محفوظ') >= 0, statusWhileUnsaved);
+}
+
+/* ============================================================
+   21) فشل مغلق: بلا معاملات لا تُكتب بيانات الشركة
+   ============================================================ */
+async function test21() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-21');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [{ id: 'TSK-0001', title: 'بلا معاملات' }] });
+  const origRun = db.runTransaction;
+  db.runTransaction = undefined;
+  A.store.queue(A.state);
+  await A.store.flush();
+  const written = db.get('tasks', 'TSK-0001');
+  db.runTransaction = origRun;
+  check('21. بلا معاملات: لا كتابة إطلاقًا وحالة فشل معلنة',
+    !written && A.store.status === 'failed' && A.store.hasPending(UID),
+    'written=' + !!written + ' status=' + A.store.status);
+}
+
+/* ============================================================
+   22) استعادة نسختي: آمنة التكرار وسجل التعارض محمي بالمراجعة
+   ============================================================ */
+async function test22() {
+  const db = makeDb(); const UID = await useUid(db, 'uid-22');
+  const meta = await seedMeta(db, UID);
+  const base = { id: 'TSK-0001', title: 'الأصل', _rev: 1, _updAt: '2026-01-01T00:00:00.000Z', _by: 'dev-seed' };
+  await db.seed('tasks', 'TSK-0001', base);
+  const A = boot(db, UID, meta, makeStorage(), { tasks: [clone(base)] });
+  A.store._synced.cols.tasks = [clone(base)];
+  const cnf = { id: 'cnf-test-22', col: 'tasks', itemId: 'TSK-0001', status: 'unresolved', _rev: 1,
+    local: { id: 'TSK-0001', title: 'نسختي', _rev: 1 }, remote: clone(base), kind: 'stale-write', detectedAt: '2026-01-02T00:00:00.000Z' };
+  await A.store.saveConflict(cnf);
+  const first = await A.store.resolveRestoreMine(cnf);
+  const afterFirst = db.get('tasks', 'TSK-0001');
+  /* إعادة المحاولة بنفس سجل التعارض القديم (نتيجة غير مؤكدة) */
+  const second = await A.store.resolveRestoreMine(cnf);
+  const afterSecond = db.get('tasks', 'TSK-0001');
+  check('22. استعادة نسختي آمنة التكرار: كتابة واحدة فقط',
+    first && first.ok === true && afterFirst.title === 'نسختي' && afterFirst._rev === 2 &&
+    afterSecond._rev === 2 && afterSecond.title === 'نسختي' && second && second.ok === true,
+    'rev1=' + afterFirst._rev + ' rev2=' + afterSecond._rev + ' title=' + afterSecond.title);
+  /* سجل التعارض تغيّر على جهاز آخر: الحسم يُرفض ولا يدهسه */
+  const moved = Object.assign({}, A.store.conflicts.filter(function (c) { return c.id === cnf.id; })[0]);
+  const serverRec = db.get('conflicts', cnf.id);
+  await db.seed('conflicts', cnf.id, Object.assign({}, serverRec, { status: 'deferred', _rev: (serverRec._rev || 1) + 1 }));
+  const third = await A.store.markConflictResolved(moved, { status: 'resolved', resolution: 'keep-cloud', resolvedAt: '2026-01-03T00:00:00.000Z' });
+  const after = db.get('conflicts', cnf.id);
+  check('22ب. حسم سجل التعارض محمي بالمراجعة: لا يدهس حسمًا آخر',
+    third && third.ok === false && after.status === 'deferred',
+    'ok=' + (third && third.ok) + ' status=' + after.status);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
@@ -643,7 +772,7 @@ if (REAL) {
   REAL_DB = new RealFirestore(user.idToken, user.uid);
   REAL_DB.__uid = user.uid;
   console.log('Firestore حقيقي — حساب اختبار مؤقت: ' + user.email + ' (' + user.uid + ')');
-  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
+  if (!only) only = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22];  /* 7 ترحيل قديم: بيانات خام لا تُحذف بقواعد الإنتاج */
   globalThis.__REAL_USER = user;
 }
 const chosen = only ? tests.filter((t, i) => only.includes(i + 1)) : tests;

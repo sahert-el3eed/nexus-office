@@ -161,11 +161,12 @@ NX.updateStorageLine = function () {
   el.textContent = cloud + ' · نسخة محلية ' + kb + ' كيلوبايت · إصدار ' + NX.BUILD;
   const st = (NX.store && NX.store.status) || 'idle';
   const open = (NX.store && NX.store.unresolved) ? NX.store.unresolved().length : 0;
+  const unsaved = (NX.store && NX.store.unsavedConflicts) ? NX.store.unsavedConflicts() : 0;
   el.dataset.sync = st;
   el.dataset.conflicts = String(open);
   /* لا «متزامن» أخضر مع تعارضات غير محلولة */
-  el.classList.toggle('sync-ok', st === 'synced' && !open);
-  el.classList.toggle('sync-warn', open > 0);
+  el.classList.toggle('sync-ok', st === 'synced' && !open && !unsaved);
+  el.classList.toggle('sync-warn', open > 0 || unsaved > 0);
   el.classList.toggle('sync-busy', st === 'uploading' || st === 'local' || st === 'uncertain');
   el.classList.toggle('sync-bad', st === 'failed' || st === 'offline');
 };
