@@ -1,8 +1,8 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.1
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.9.2
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
-   ضمانات هذه الطبقة (1.9.1 — سلامة البيانات):
+   ضمانات هذه الطبقة (1.9.2 — سلامة البيانات):
    - كل كتابة تمرّ في معاملة Firestore: قراءة النسخة الحالية ثم كتابة
      مشروطة. لا توجد قراءة ثم set() منفصلة. المراجعة (_rev) هي الشرط.
    - معرّف عملية ثابت (_opId) لكل تغيير: إعادة المحاولة بعد مهلة لا تُطبّق
@@ -844,6 +844,13 @@ NX.store.applyRemote = function (col, id, data) {
   const dirty = local && !NX.store.same(local, base);
   const remoteMoved = !NX.store.same(incoming, base);
 
+  /* حدث من كتابة هذا الجهاز نفسه: نُقدّم الأساس فقط ونُبقي تعديلنا معلّقًا */
+  if (dirty && incoming && incoming._by && incoming._by === NX.store.device()) {
+    if (si >= 0) syncedList[si] = NX.store.clean(incoming); else syncedList.push(NX.store.clean(incoming));
+    NX.store.lastSync = NX.now();
+    return;
+  }
+
   if (dirty && remoteMoved) {
     /* تعارض: السيرفر يصبح الحيّ، ونسختك تُحفظ كاملة */
     const cnf = {
@@ -887,6 +894,11 @@ NX.store.applyRemoteMeta = function (incoming, key) {
   const localMeta = NX.store.clean(NX.store.metaOf(NX.state));
   const base = NX.store.clean(NX.store._synced.meta || {});
   const dirty = !NX.store.same(localMeta, base);
+  if (dirty && incoming && incoming._by && incoming._by === NX.store.device()) {
+    NX.store._synced.meta = NX.store.clean(incoming);
+    NX.store.lastSync = NX.now();
+    return;
+  }
   if (dirty && !NX.store.same(incoming, base)) {
     const cnf = {
       id: 'cnf-' + NX.uid('m').replace(/^m-/, ''),
