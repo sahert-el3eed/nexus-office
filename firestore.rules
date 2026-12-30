@@ -37,6 +37,38 @@ service cloud.firestore {
       }
     }
 
+    // عمل الموظفين الآلي (GitHub Actions، حساب الأتمتة نفسه):
+    // كتابة مهام ومشكلات وسجلات نشاط في شركة المالك فقط، وبشرط أن يكون
+    // المستند مُعلَّمًا source == 'ai_employee' — فلا يمسّ عمل المالك ولا يُعدّل مهمة بشرية.
+    function isOwnerCompany(uid) {
+      return uid == 'p9eAV4VlLFQWJcQp8hiy9TfaZ3g1';
+    }
+
+    match /companies/{uid}/tasks/{taskId} {
+      allow read: if canReadCompany(uid);
+      allow create: if isOwner(uid) ||
+        (isBot() && isOwnerCompany(uid) && request.resource.data.source == 'ai_employee');
+      allow update: if isOwner(uid) ||
+        (isBot() && isOwnerCompany(uid) && resource.data.source == 'ai_employee' && request.resource.data.source == 'ai_employee');
+      allow delete: if isOwner(uid);
+    }
+
+    match /companies/{uid}/problems/{problemId} {
+      allow read: if canReadCompany(uid);
+      allow create: if isOwner(uid) ||
+        (isBot() && isOwnerCompany(uid) && request.resource.data.source == 'ai_employee');
+      allow update: if isOwner(uid) ||
+        (isBot() && isOwnerCompany(uid) && resource.data.source == 'ai_employee');
+      allow delete: if isOwner(uid);
+    }
+
+    match /companies/{uid}/activity/{activityId} {
+      allow read: if canReadCompany(uid);
+      allow create: if isOwner(uid) ||
+        (isBot() && isOwnerCompany(uid) && request.resource.data.actorId == 'ai-employee');
+      allow update, delete: if isOwner(uid);
+    }
+
     // مستندات التقرير اليومي: تُكتب من مهمة GitHub Actions فقط
     match /reports/{uid}/{doc=**} {
       allow read: if canReadCompany(uid);
