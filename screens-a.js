@@ -48,8 +48,8 @@ NX.register('dashboard', {
       '<button class="btn primary" data-act="newTask">+ مهمة جديدة</button></div>';
 
     html += '<div class="grid g4">' +
-      NX.kpi('الموظفون', c.employees, 'من دليل الشركة الرسمي', 'accent') +
-      NX.kpi('مهام نشطة', c.activeTasks, 'مُسندة · قيد التنفيذ · مراجعة · متعطلة') +
+      NX.kpi('الموظفون', c.employees, 'من دليل الشركة الرسمي') +
+      NX.kpi('مهام نشطة', c.activeTasks, 'مُسندة · قيد التنفيذ · مراجعة · متعطلة', 'accent') +
       NX.kpi('مهام مكتملة', c.completedTasks, 'بعد اعتماد المدير', 'good') +
       NX.kpi('مهام بالانتظار', c.pendingTasks, 'لم تبدأ بعد') +
       NX.kpi('مهام متأخرة', c.overdueTasks, 'تجاوزت الموعد النهائي', c.overdueTasks ? 'bad' : '') +
@@ -283,6 +283,11 @@ NX.register('tasks', {
       '<button class="btn" data-act="clearTaskFilters">مسح الفلاتر</button>' +
       '</div></div>';
 
+    const aiFail = (NX.state.problems || []).filter(function (p) { return p.source === 'ai_employee' && p.status === 'open'; })[0];
+    if (aiFail) {
+      html += '<div class="ai-fail"><strong>' + NX.esc(aiFail.title) + '</strong><span>' + NX.esc(String(aiFail.cause || '').slice(0, 160)) + '</span>' +
+        '<span class="ai-fail-note">لم يُنتج الموظف أي مخرج، ولم تُنشأ أي مهمة.</span></div>';
+    }
     html += '<div class="card pad0">';
     if (!list.length) {
       html += NX.empty(NX.state.tasks.length ? 'لا مهام تطابق الفلتر' : 'لا توجد مهام مسجّلة. أنشئ مهمة وحدّد الموظف والموعد النهائي.', '▤');

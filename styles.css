@@ -336,6 +336,28 @@ p{margin:0 0 8px}
   .page-head h1{font-size:19px}
 }
 
+
+/* حالات المخرج الآلي — لا تُخلط: مراجعة النموذج ليست اعتمادًا بشريًا */
+.ai-state{display:flex;gap:9px;align-items:flex-start;border-radius:12px;padding:9px 11px;margin:0 0 12px;
+  border:1px solid var(--line);background:#f8fafd;line-height:1.55}
+.ai-state .ai-ico{flex:0 0 auto;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;margin-top:1px}
+.ai-state .ai-ico svg{width:14px;height:14px}
+.ai-state .ai-txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.ai-state .ai-txt b{font-size:12.5px;font-weight:700}
+.ai-state .ai-txt i{font-style:normal;font-size:10.5px;color:#71809a;word-break:break-word}
+.ai-state.s-produced{border-color:#cfe0fb;background:#f2f7ff}
+.ai-state.s-produced .ai-txt b{color:#1d4ea8}
+.ai-state.s-produced .ai-ico{background:#e2edfe;color:#1d4ea8}
+.ai-state.s-reviewed{border-color:#f2d8a8;background:#fffaf0}
+.ai-state.s-reviewed .ai-txt b{color:#8a5a06}
+.ai-state.s-reviewed .ai-ico{background:#fbe9c8;color:#8a5a06}
+.ai-state.s-approved{border-color:#bfe3cf;background:#f3fbf6}
+.ai-state.s-approved .ai-txt b{color:#0d6a4c}
+.ai-state.s-approved .ai-ico{background:#d8f0e2;color:#0d6a4c}
+.ai-fail{display:grid;gap:2px;border:1px solid #f0c9c4;background:#fff5f4;color:#8d1d14;border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:12px;line-height:1.6}
+.ai-fail strong{font-size:12.5px}
+.ai-fail .ai-fail-note{color:#a4473e;font-size:10.5px}
+
 /* ============================================================
    1.10.0 — قراءة وتسلسل بصري على الهاتف
    الأرقام أصغر قليلًا، العناوين أوضح، الأسطر أوسع للعربية،

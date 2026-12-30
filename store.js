@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.0
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.1
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
    ضمانات هذه الطبقة (1.10.0 — سلامة البيانات):
@@ -1228,7 +1228,9 @@ NX.store.materializeAiWork = function (state, work) {
       history: [{ ts: at, by: name, action: 'سلّمت المخرج', note: 'نموذج ' + model }],
       source: 'ai_employee',
       aiModel: model,
-      aiRunId: date
+      aiRunId: date,
+      aiRole: e.role || 'ideas',
+      reviewOf: isReview ? NX.store.aiWorkTaskId(date, String(work.entries[0] && work.entries[0].employeeId || '')) : ''
     });
     added++;
   });
@@ -1265,7 +1267,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.0';
+NX.store.VERSION = '1.10.1';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {

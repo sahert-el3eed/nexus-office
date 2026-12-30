@@ -13,6 +13,32 @@ NX.openTaskModal = function (id, tab) {
   NX.renderTaskModal(id);
 };
 
+/* حالة المخرج الآلي: أربع حالات لا تُخلط، وأهمها أن مراجعة النموذج ليست اعتمادًا بشريًا */
+NX.aiState = function (t) {
+  const ico = {
+    spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6.3 6.3l2.8 2.8M14.9 14.9l2.8 2.8M17.7 6.3l-2.8 2.8M9.1 14.9l-2.8 2.8"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>'
+  };
+  const approved = (t.reviews || []).filter(function (r) { return r.decision === 'approved'; })[0];
+  const by = approved && approved.byId === 'director' ? 'المدير' : 'المالك';
+  const base = (t.createdByName || 'موظف') + (t.aiModel ? ' · نموذج ' + t.aiModel : '') +
+    (t.createdAt ? ' · ' + NX.fmtDate(t.createdAt) : '') + (t.aiRunId ? ' · تشغيل ' + t.aiRunId : '');
+  if (approved || t.status === 'completed') {
+    return { cls: 's-approved', icon: ico.check,
+      title: 'اعتمده ' + by + ' — اعتماد بشري',
+      sub: base + (approved && approved.byName ? ' · اعتماد: ' + approved.byName : '') };
+  }
+  if (t.aiRole === 'review') {
+    return { cls: 's-reviewed', icon: ico.eye,
+      title: 'راجعه نموذج آخر — وليس اعتمادًا',
+      sub: base + ' · مراجعة نموذجية لا تُعدّ موافقة بشرية ولا اعتمادًا' };
+  }
+  return { cls: 's-produced', icon: ico.spark,
+    title: 'أنتج نموذج — بانتظار قرارك',
+    sub: base + ' · لم يُحرَّر بشريًا' };
+};
+
 NX.renderTaskModal = function (id) {
   const t = NX.taskById(id);
   if (!t) return;
@@ -30,10 +56,9 @@ NX.renderTaskModal = function (id) {
     '<span class="mono xs">' + NX.esc(t.id) + '</span>' +
     (NX.isOverdue(t) ? '<span class="badge-i b-critical">متأخرة</span>' : '') + '</div>';
   if (t.source === 'ai_employee') {
-    body += '<div class="ai-mark"><b>مخرج آلي</b><span>' + NX.esc(t.createdByName || 'موظف') +
-      (t.aiModel ? ' · نموذج ' + NX.esc(t.aiModel) : '') +
-      (t.createdAt ? ' · ' + NX.esc(NX.fmtDate(t.createdAt)) : '') +
-      ' · لم يُحرَّر بشريًا</span></div>';
+    const st = NX.aiState(t);
+    body += '<div class="ai-state ' + st.cls + '"><span class="ai-ico">' + st.icon + '</span>' +
+      '<span class="ai-txt"><b>' + NX.esc(st.title) + '</b><i>' + NX.esc(st.sub) + '</i></span></div>';
   }
   body += '<div class="tabs">' + tabs.map(function (x) {
     return '<button class="tab ' + (tab === x[0] ? 'active' : '') + '" data-act="taskTab" data-id="' + NX.attr(id) + '" data-tab="' + x[0] + '" type="button">' + NX.esc(x[1]) + '</button>';

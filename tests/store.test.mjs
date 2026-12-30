@@ -1042,7 +1042,9 @@ async function test31() {
     n1 === 2 && n2 === 0 && s1.tasks.length === 2 &&
     t0.source === 'ai_employee' && t0.aiModel === 'gemini-x' && t0.assigneeId === 'EMP-01' &&
     t0.comments[0].text === 'نص المخرج الكامل' && /نموذج gemini-x/.test(t0.description) &&
-    s1.tasks[1].aiModel === 'gemini-y',
+    s1.tasks[1].aiModel === 'gemini-y' &&
+    t0.aiRole === 'ideas' && t0.reviewOf === '' &&
+    s1.tasks[1].aiRole === 'review' && s1.tasks[1].reviewOf === 'TSK-AI-2026-12-31-EMP-01',
     'n1=' + n1 + ' n2=' + n2 + ' tasks=' + s1.tasks.length + ' model=' + t0.aiModel);
 
   const s2 = { tasks: [], problems: [] };
