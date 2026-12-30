@@ -202,8 +202,7 @@ NX.store.diffOps = function (synced, snap) {
 NX.store.queue = function (state) {
   if (!NX.store.ready || !NX.store.uid) return;
   NX.store.markPending();
-  NX.store.status = 'local';
-  NX.store.updateUi();
+  if (NX.store.status !== 'uploading') { NX.store.status = 'local'; NX.store.updateUi(); }
   clearTimeout(NX.store._timer);
   NX.store._timer = setTimeout(function () { NX.store.flush(); }, 600);
 };
@@ -327,7 +326,12 @@ NX.store.commit = function (ops, snap) {
     return ref.collection('data').doc('meta').set(meta);
   });
 
-  return chain.then(function () { return { conflicts: conflicts, skipped: skipped, written: written }; });
+  const guard = new Promise(function (_, reject) {
+    setTimeout(function () { reject(Object.assign(new Error('commit timeout'), { code: 'deadline-exceeded' })); }, 25000);
+  });
+  return Promise.race([chain, guard]).then(function () {
+    return { conflicts: conflicts, skipped: skipped, written: written };
+  });
 };
 
 /* نسخة محلية من تعديل متعارض — لا تُفقد أبدًا */
