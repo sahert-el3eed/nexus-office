@@ -99,6 +99,11 @@ NX.store.mapById = function (list) {
 NX.store.metaOf = function (state) {
   const m = {};
   NX.store.META_FIELDS.forEach(function (k) { m[k] = state[k]; });
+  /* lastLogin يخصّ هذا الجهاز: لا يُزامَن ولا يُنتج تعارضًا وهميًا */
+  if (m.owner && typeof m.owner === 'object') {
+    m.owner = Object.assign({}, m.owner);
+    delete m.owner.lastLogin;
+  }
   return m;
 };
 
