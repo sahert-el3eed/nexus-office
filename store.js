@@ -1140,6 +1140,120 @@ NX.store.reconcile = function (local, cloud) {
   return out;
 };
 
+/* ============================================================
+   عمل الموظفين الآلي: مستند العمل يكتبه البوت تحت
+   reports/{uid}/employeeWork/{date} (المسار الوحيد الذي تسمح به القواعد)،
+   والتطبيق هنا يحوّله إلى مهمة حقيقية باسم الموظف، بصلاحيات المالك،
+   وبمعرّف ومحتوى ثابتين: فتح التطبيق مرتين أو جهازين لا يُنشئ نسختين.
+   ============================================================ */
+NX.store.aiWorkTaskId = function (date, empId) { return 'TSK-AI-' + date + '-' + empId; };
+
+NX.store.materializeAiWork = function (state, work) {
+  if (!state || !work) return 0;
+  const date = String(work.date || '').trim();
+  if (!date) return 0;
+  let added = 0;
+  state.tasks = state.tasks || [];
+  state.problems = state.problems || [];
+
+  if (work.ok === false) {
+    const pid = 'PRB-AI-' + date;
+    if (!state.problems.some(function (x) { return x.id === pid; })) {
+      state.problems.push({
+        id: pid,
+        title: work.quota
+          ? 'نفد الحد المجاني للنموذج: لم يُنتج الموظف مخرج اليوم'
+          : 'تعذّر تشغيل نموذج الموظف: لم يُنتج مخرج',
+        employeeId: work.employeeId || '',
+        severity: work.quota ? 'medium' : 'high',
+        status: 'open',
+        ts: work.at || '',
+        cause: String(work.error || 'لم يصل سبب من سجل التشغيل.').slice(0, 600),
+        actions: 'لم يُكتب أي مخرج ولم تُنشأ أي مهمة. التطبيق يعرض الفشل كما هو.',
+        solution: work.quota
+          ? 'الحد المجاني يُصفَّر منتصف الليل بتوقيت المحيط الهادئ؛ التشغيل القادم 09:00 القاهرة.'
+          : 'راجع سجل تشغيل GitHub Actions لهذا اليوم لرمز الخطأ الكامل.',
+        description: 'تشغيل ' + date + ' توقف عند ' + (work.stage === 'quality' ? 'مراجعة الجودة' : 'مرحلة الأفكار') + '.',
+        source: 'ai_employee',
+        aiRunId: date
+      });
+      added++;
+    }
+    return added;
+  }
+
+  (work.entries || []).forEach(function (e) {
+    const empId = String(e.employeeId || '').trim();
+    if (!empId) return;
+    const id = NX.store.aiWorkTaskId(date, empId);
+    const exists = state.tasks.some(function (t) {
+      return t.id === id || (t.source === 'ai_employee' && t.aiRunId === date && t.assigneeId === empId);
+    });
+    if (exists) return;
+    const at = e.at || work.at || '';
+    const model = e.model || work.model || '';
+    const name = e.employeeName || '';
+    const isReview = e.role === 'review';
+    state.tasks.push({
+      id: id,
+      title: e.topic || ((isReview ? 'مراجعة جودة' : 'مخرج') + ' — ' + name),
+      description: 'مخرج آلي: كتبه ' + name + ' بنموذج ' + model + (e.atText ? ' في ' + e.atText : '') + '. '
+        + 'النص الكامل في تبويب التعليقات داخل المهمة. لم يُحرَّر بشريًا.',
+      assigneeId: empId,
+      createdBy: 'ai-employee',
+      createdByName: name,
+      priority: 'normal',
+      createdAt: at,
+      startDate: date,
+      deadline: '',
+      status: 'under_review',
+      progress: 100,
+      resources: '',
+      expectedDeliverables: isReview ? 'حكم مكتوب على مخرج زميله قبل وصوله للمالك.' : 'مخرج نصّي جاهز لقرار المالك.',
+      projectId: '',
+      deliverables: [{
+        id: 'dlv-ai-' + date + '-' + empId,
+        name: (isReview ? 'مراجعة — نموذج ' : 'مخرج — نموذج ') + model,
+        url: '',
+        note: 'النص الكامل في التعليق داخل المهمة. الطول: ' + String(e.text || '').length + ' حرفًا.',
+        ts: at, byName: name
+      }],
+      comments: [{ id: 'cmt-ai-' + date + '-' + empId, byName: name, text: String(e.text || ''), ts: at }],
+      evidence: [{
+        id: 'ev-ai-' + date + '-' + empId,
+        text: 'نصّ من نموذج ' + model + ' عبر Gemini API (طلب واحد). لم يمرّ على مصدر خارجي ولم يُحرَّر بشريًا.',
+        link: '', ts: at, byName: name
+      }],
+      reviews: [],
+      history: [{ ts: at, by: name, action: 'سلّمت المخرج', note: 'نموذج ' + model }],
+      source: 'ai_employee',
+      aiModel: model,
+      aiRunId: date
+    });
+    added++;
+  });
+  return added;
+};
+
+NX.store.syncAiWork = function (uid) {
+  const db = NX.cloud && NX.cloud.db;
+  if (!db || !NX.state || !uid) return Promise.resolve(0);
+  const col = db.collection('reports').doc(uid).collection('employeeWork');
+  const read = col.orderBy('date', 'desc').limit(3).get
+    ? col.orderBy('date', 'desc').limit(3).get()
+    : col.get();
+  return read.then(function (snap) {
+    let n = 0;
+    (snap.docs || []).forEach(function (d) {
+      let data = null;
+      try { data = typeof d.data === 'function' ? d.data() : d; } catch (e) { data = null; }
+      n += NX.store.materializeAiWork(NX.state, data);
+    });
+    if (n && NX.store.trace) NX.store.trace('ai-work', { added: n });
+    return n;
+  }).catch(function () { return 0; });
+};
+
 /* ---------- أحداث السحابة ---------- */
 NX.store.drainRemote = function () {
   if (!NX.store._remoteQueue.length) return;
@@ -1151,7 +1265,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.9.10';
+NX.store.VERSION = '1.9.11';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {

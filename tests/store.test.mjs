@@ -1020,8 +1020,61 @@ async function test30() {
     NX.store.mergeMetaBookkeeping(localMeta, realChange) === null, 'merge≠null');
 }
 
+/* ============================================================
+   31) عمل الموظفين الآلي: مستند العمل يصبح مهمة حقيقية، مرة واحدة فقط،
+   على الجهاز الواحد وعلى جهازين، والفشل يُقال صراحةً.
+   ============================================================ */
+async function test31() {
+  const NX = makeSandbox(makeDb(), makeStorage());
+  const at = '2026-12-31T07:00:00.000Z';
+  const work = {
+    date: '2026-12-31', at: at, source: 'ai_employee', ok: true, model: 'gemini-x',
+    entries: [
+      { employeeId: 'EMP-01', employeeName: 'أم خالد', role: 'ideas', topic: 'مسح أفكار', model: 'gemini-x', text: 'نص المخرج الكامل', at: at, atText: '31 ديسمبر 2026' },
+      { employeeId: 'EMP-11', employeeName: 'بولتكس', role: 'review', topic: 'مراجعة: مسح أفكار', model: 'gemini-y', text: 'نص المراجعة', at: at, atText: '31 ديسمبر 2026' }
+    ]
+  };
+  const s1 = { tasks: [], problems: [] };
+  const n1 = NX.store.materializeAiWork(s1, work);
+  const n2 = NX.store.materializeAiWork(s1, work);
+  const t0 = s1.tasks[0];
+  check('31. مستند العمل يُحوَّل إلى مهمتين حقيقيتين مرة واحدة فقط',
+    n1 === 2 && n2 === 0 && s1.tasks.length === 2 &&
+    t0.source === 'ai_employee' && t0.aiModel === 'gemini-x' && t0.assigneeId === 'EMP-01' &&
+    t0.comments[0].text === 'نص المخرج الكامل' && /نموذج gemini-x/.test(t0.description) &&
+    s1.tasks[1].aiModel === 'gemini-y',
+    'n1=' + n1 + ' n2=' + n2 + ' tasks=' + s1.tasks.length + ' model=' + t0.aiModel);
+
+  const s2 = { tasks: [], problems: [] };
+  const fail = { date: '2026-12-31', at: at, ok: false, quota: true, stage: 'ideas', error: 'تجاوز حد الطلبات', employeeId: 'EMP-01' };
+  const f1 = NX.store.materializeAiWork(s2, fail);
+  const f2 = NX.store.materializeAiWork(s2, fail);
+  check('31ب. نفاد الحد يُسجَّل مشكلة صريحة مرة واحدة ولا يُنشئ أي مهمة',
+    f1 === 1 && f2 === 0 && s2.problems.length === 1 && s2.tasks.length === 0 &&
+    /الحد المجاني/.test(s2.problems[0].title) && /تجاوز حد الطلبات/.test(s2.problems[0].cause),
+    'f1=' + f1 + ' f2=' + f2 + ' problems=' + s2.problems.length);
+
+  const db = makeDb(); const UID = await useUid(db, 'uid-31');
+  const meta = await seedMeta(db, UID);
+  const A = boot(db, UID, meta); const B = boot(db, UID, meta);
+  A.store.materializeAiWork(A.state, work);
+  B.store.materializeAiWork(B.state, work);
+  await Promise.all([A.__flushAll(), B.__flushAll()]);
+  await A.__flushAll(); await B.__flushAll();
+  const serverTasks = db.all('tasks').map((t) => t.id).sort().join(',');
+  check('31ج. جهازان يُحوّلان نفس المستند: مهمة واحدة لكل مخرج وبلا تعارض',
+    db.all('tasks').length === 2 && A.store.conflicts.length === 0 && B.store.conflicts.length === 0 &&
+    serverTasks === 'TSK-AI-2026-12-31-EMP-01,TSK-AI-2026-12-31-EMP-11',
+    'docs=' + db.all('tasks').length + ' A=' + A.store.conflicts.length + ' B=' + B.store.conflicts.length + ' ids=' + serverTasks);
+
+  const C = boot(db, UID, meta, makeStorage(), { tasks: db.all('tasks').map(clone) });
+  C.store._synced.cols.tasks = db.all('tasks').map(clone);
+  const n3 = C.store.materializeAiWork(C.state, work);
+  check('31د. فتح التطبيق مرة أخرى لا يُنشئ نسخة ثانية', n3 === 0 && C.state.tasks.length === 2, 'added=' + n3 + ' tasks=' + C.state.tasks.length);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();
