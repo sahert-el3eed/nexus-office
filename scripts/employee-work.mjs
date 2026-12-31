@@ -313,17 +313,35 @@ function problemDoc(o) {
   };
 }
 
+/* مهامها المفتوحة مرتّبة: الأقدم إنشاءً أولًا، ومعرّف المهمة فارزًا عند تساوي التاريخ.
+   الأولى وحدها هي مهمة اليوم، فيكون المخرج إجابةً على مهمة بعينها لا خليطًا من مهام. */
+function focusTasksOf(tasks) {
+  return (tasks || []).filter(function (t) {
+    return t.assigneeId === IDEAS_EMP.id && t.status !== 'completed' && t.status !== 'canceled';
+  }).sort(function (a, b) {
+    const ta = String(a.createdAt || '');
+    const tb = String(b.createdAt || '');
+    if (ta !== tb) return ta < tb ? -1 : 1;
+    return String(a.id) < String(b.id) ? -1 : 1;
+  });
+}
+
 /* ---------- المهمة اليومية ---------- */
-function ideasUserPrompt(ctx, date, openMine) {
+function ideasUserPrompt(ctx, date, focusTask, otherOpen) {
   const lines = [];
   lines.push('اليوم: ' + date + ' (توقيت القاهرة).');
   lines.push('سياق الشركة كما هو مسجَّل في التطبيق:');
   lines.push(ctx);
   lines.push('');
-  if (openMine.length) {
-    lines.push('لديك مهام مفتوحة في التطبيق، ابدئي بأقدمها:');
-    openMine.slice(0, 3).forEach(function (t) { lines.push('- ' + t.title + (t.description ? ': ' + String(t.description).slice(0, 200) : '')); });
-    lines.push('اكتبي المخرج الذي تطلبته هذه المهمة، لا مذكرة عامة.');
+  if (focusTask) {
+    /* مهمة واحدة بعينها: عنوانها ووصفها من التطبيق كما هما، لا صياغة من عندنا. */
+    lines.push('مهمة اليوم مكتوبة في التطبيق ومُسندة إليك:');
+    lines.push('عنوان المهمة: ' + String(focusTask.title));
+    if (focusTask.description) lines.push('وصف المهمة: ' + String(focusTask.description).slice(0, 400));
+    if (focusTask.expectedDeliverables) lines.push('المطلوب تسليمه: ' + String(focusTask.expectedDeliverables).slice(0, 200));
+    if (focusTask.deadline) lines.push('موعد التسليم: ' + String(focusTask.deadline));
+    if (otherOpen > 0) lines.push('لديك ' + otherOpen + ' مهمة مفتوحة أخرى، لكن هذه مهمة اليوم؛ لا تخلطيها بها.');
+    lines.push('اكتبي المخرج الذي تطلبته هذه المهمة نفسها، لا مذكرة عامة ولا مسحًا أسبوعيًا.');
   } else {
     lines.push('لا توجد مهمة مُسندة إليك اليوم. مهمتك الدورية: مسح أفكار أسبوعي — اقترحي أفكار محتوى جديدة تصلح للشركة.');
   }
@@ -388,20 +406,20 @@ async function main() {
   const empQuality = await employeeBrief(QUALITY_EMP.id);
   const ctx = companyContext(state, IDEAS_EMP.name);
 
-  const openMine = tasks.filter(function (t) {
-    return t.assigneeId === IDEAS_EMP.id && t.status !== 'completed' && t.status !== 'canceled';
-  });
-  const ideasTitle = openMine.length
-    ? 'أفكار: ' + String(openMine[openMine.length - 1].title).slice(0, 60)
+  const openMine = focusTasksOf(tasks);
+  const focusTask = openMine.length ? openMine[0] : null;
+  const ideasTitle = focusTask
+    ? 'أفكار: ' + String(focusTask.title).slice(0, 60)
     : 'مسح أفكار — ' + date;
 
+  console.log('المهمة المستهدفة: ' + (focusTask ? focusTask.id + ' (مفتوحة ومُسندة إلى ' + IDEAS_EMP.id + ')' : 'لا شيء — مسح دوري'));
   console.log('النموذج: ' + MODEL + (FALLBACK_MODEL ? ' (بديل: ' + FALLBACK_MODEL + ')' : '') + ' | مفتاح مضبوط: ' + (GEMINI_KEY ? 'نعم' : 'لا'));
   if (DRY) console.log('وضع التجربة (--dry-run): لن تُكتب أي مستندات في Firestore.');
 
   /* 1) أم خالد تكتب */
   let ideas;
   try {
-    ideas = await generate(ideasSystemPrompt(empIdeas), ideasUserPrompt(ctx, date, openMine));
+    ideas = await generate(ideasSystemPrompt(empIdeas), ideasUserPrompt(ctx, date, focusTask, Math.max(0, openMine.length - 1)));
   } catch (e) {
     await recordFailure(token, e, 'ideas', nowIso, runId);
     if (e.name === 'QuotaError') { console.log('QUOTA: نفد الحد المجاني — سُجّلت مشكلة في التطبيق ولم يُكتب أي مخرج.'); process.exit(0); }
@@ -455,7 +473,7 @@ async function main() {
     title: ideasTitle,
     description: 'مخرج آلي: كتبته ' + IDEAS_EMP.name + ' بنموذج ' + ideas.model + ' في ' + stamp(now) + '. '
       + 'المخرج نصّي بالكامل، وليس صورة أو فيديو أو صوتًا. '
-      + (openMine.length ? 'بُني على المهمة المفتوحة: ' + openMine[openMine.length - 1].title + '.' : 'لا توجد مهمة مُسندة لها اليوم، فهذا هو مسحها الدوري للأفكار.'),
+      + (focusTask ? 'بُني على المهمة المفتوحة: ' + String(focusTask.title) + ' (' + focusTask.id + ').' : 'لا توجد مهمة مُسندة لها اليوم، فهذا هو مسحها الدوري للأفكار.'),
     assigneeId: IDEAS_EMP.id,
     createdByName: IDEAS_EMP.name,
     now: nowIso, date: date,
