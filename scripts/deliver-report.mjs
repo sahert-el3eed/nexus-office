@@ -76,6 +76,33 @@ async function getDoc(token, uid, date) {
   return docToObj(await r.json());
 }
 
+/* سجل الشركة نفسه: هوية حساب الشركة (uid المالك) كما كتبها التطبيق من الجلسة المسجّلة.
+   البريد هنا مكتوب من الحساب المُصادَق (owner.email ثم user.email)، لا من حقل إعدادات. */
+async function getCompany(token, uid) {
+  const r = await fetch(`${BASE}/companies/${uid}`, { headers: { authorization: `Bearer ${token}` } });
+  if (!r.ok) return null;
+  return docToObj(await r.json());
+}
+
+/* ترتيب المستلم: هوية حساب الشركة أولًا، ثم حالة المالك، ثم إعدادات التقرير، ثم حقل التقرير المخزَّن.
+   لا قائمة مشتركة ولا عنوان احتياطي عام: عنوان واحد صالح أو لا إرسال. */
+function pickRecipient(company, doc) {
+  const owner = (company && company.state && company.state.owner) || {};
+  const settings = (company && company.state && company.state.settings) || {};
+  const report = settings.report || {};
+  const cands = [
+    ['company_account', company && company.email],
+    ['company_owner', owner.email],
+    ['company_settings', report.email],
+    ['report_doc', doc && doc.toEmail]
+  ];
+  for (let i = 0; i < cands.length; i++) {
+    const v = String(cands[i][1] == null ? '' : cands[i][1]).trim();
+    if (isSingleEmail(v)) return { email: v, source: cands[i][0] };
+  }
+  return { email: '', source: 'none' };
+}
+
 async function patchDoc(token, uid, date, payload) {
   const mask = Object.keys(payload).map((k) => 'updateMask.fieldPaths=' + encodeURIComponent(k)).join('&');
   const body = { fields: {} };
@@ -171,27 +198,41 @@ async function main() {
     }
     if (!doc) { console.log('لا تقرير اليوم للشركة ' + uid + ' — لا شيء لإرساله.'); continue; }
 
-    /* تقرير أُرسل سابقًا إلى مستلمين غير مستلم هذه الشركة لا يُعدّ مُسلَّمًا: يُعاد إرساله لمالكها وحده. */
-    const prevTo = Array.isArray(doc.toEmails) ? doc.toEmails.map(function (x) { return String(x).toLowerCase(); }) : [];
-    const misaddressed = doc.delivery === 'sent' && (prevTo.length !== 1 || prevTo[0] !== to.toLowerCase());
-    if (misaddressed) {
-      console.log('إعادة إرسال ' + uid + ': المستلمون السابقون (' + (prevTo.join(' , ') || 'غير معروفين') + ') ليسوا مالك هذه الشركة (' + to + ').');
-    }
-    if (doc.delivery === 'sent' && doc.gmailMessageId && !misaddressed) {
-      console.log('تقرير ' + uid + ' مُرسل بالفعل (' + doc.gmailMessageId + ') — لا إعادة إرسال.');
-      continue;
-    }
     if (!doc.text && !doc.html) { console.log('تقرير ' + uid + ' بلا نص — تخطّي.'); continue; }
 
-    const to = String(doc.toEmail || '').trim();
-    if (!isSingleEmail(to)) {
-      await patchDoc(token, uid, date, { delivery: 'no_recipient', deliveryError: 'لا يوجد بريد مالك صالح لهذه الشركة', failedAt: new Date().toISOString() });
-      console.log('تخطّي ' + uid + ': لا بريد مالك صالح لهذه الشركة — لم يُرسَل شيء.');
+    /* المستلم يُحلّ من سلطة الحساب (سجل الشركة) لا من حقل منسوخ فقط. */
+    let company = null;
+    try { company = await getCompany(token, uid); } catch (err) { company = null; }
+    const rcpt = pickRecipient(company, doc);
+    const to = rcpt.email;
+    const prevTo = Array.isArray(doc.toEmails) ? doc.toEmails.map(function (x) { return String(x).toLowerCase(); }) : [];
+    const addressedToOwner = !!to && prevTo.length === 1 && prevTo[0] === to.toLowerCase();
+
+    /* أُرسل سابقًا إلى مستلم واحد هو مالك هذه الشركة: لا إعادة إرسال. */
+    if (doc.delivery === 'sent' && doc.gmailMessageId && addressedToOwner) {
+      console.log('تقرير ' + uid + ' مُرسل بالفعل (' + doc.gmailMessageId + ') إلى مستلم واحد هو مالك الشركة — لا إعادة إرسال.');
+      continue;
+    }
+    /* أُرسل سابقًا إلى قائمة أو إلى غير المالك: يُعاد إرساله إلى المالك وحده. */
+    if (doc.delivery === 'sent' && doc.gmailMessageId) {
+      console.log('إعادة إرسال ' + uid + ': التسليم السابق لم يكن إلى مالك هذه الشركة وحده — تُرسل نسخة واحدة إلى المالك (' + rcpt.source + ').');
+    }
+
+    if (!to) {
+      /* فشل صريح لا صامت: حالة على المستند + سطر في سجل التشغيل باسم الشركة. */
+      await patchDoc(token, uid, date, {
+        delivery: 'no_recipient',
+        recipientSource: 'none',
+        deliveryError: 'لا بريد مالك صالح لهذه الشركة في سجل الشركة ولا في إعداداتها',
+        failedAt: new Date().toISOString()
+      });
+      console.error('::error::' + uid + ' — لا بريد مالك صالح (سجل الشركة ولا الإعدادات) — لم يُرسَل شيء لهذه الشركة.');
+      failures.push(uid + ': no_recipient');
       continue;
     }
 
     const reportId = uid + ':' + date;
-    await patchDoc(token, uid, date, { delivery: 'sending', sendingAt: now.toISOString(), deliveryError: null });
+    await patchDoc(token, uid, date, { delivery: 'sending', sendingAt: now.toISOString(), deliveryError: null, toEmail: to, recipientSource: rcpt.source });
 
     let result;
     try {
@@ -218,13 +259,28 @@ async function main() {
       continue;
     }
 
+    /* المرحّل ردّ "مكرر": مقبول فقط إذا كان المستلم المسجَّل هو مالك هذه الشركة وحده. */
+    const relayed = Array.isArray(check.json.recipients) ? check.json.recipients.map(function (x) { return String(x).toLowerCase(); }) : [];
+    if (check.duplicate === true && !(relayed.length === 1 && relayed[0] === to.toLowerCase())) {
+      await patchDoc(token, uid, date, {
+        delivery: 'failed',
+        deliveryError: 'relay_duplicate_other_recipient',
+        failedAt: new Date().toISOString()
+      });
+      console.error('::error::' + uid + ' — المرحّل اعتبر الرسالة مكررة لمستلم آخر؛ لم تُرسل إلى مالك هذه الشركة.');
+      failures.push(uid + ': relay_duplicate_other_recipient');
+      continue;
+    }
+
     const deliveredAt = (check.json.sentAt && String(check.json.sentAt)) || new Date().toISOString();
     await patchDoc(token, uid, date, {
       delivery: 'sent',
       gmailMessageId: check.messageId,
       deliveredAt,
       deliveryError: null,
-      toEmails: Array.isArray(check.json.recipients) ? check.json.recipients : [],
+      toEmail: to,
+      recipientSource: rcpt.source,
+      toEmails: relayed.length ? relayed : [to],
       relayDuplicate: check.duplicate === true
     });
 
@@ -237,7 +293,8 @@ async function main() {
       ' gmailMessageId=' + (after && after.gmailMessageId) +
       ' deliveredAt=' + (after && after.deliveredAt) +
       ' duplicate=' + (check.duplicate === true) +
-      ' to=' + JSON.stringify((after && after.toEmails) || [])
+      ' recipientSource=' + rcpt.source +
+      ' recipients=' + ((after && after.toEmails) || []).length
     );
     if (!okState) failures.push(uid + ': state_mismatch');
   }
