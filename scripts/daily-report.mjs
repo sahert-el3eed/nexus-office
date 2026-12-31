@@ -469,8 +469,10 @@ async function main() {
     const date = dayKey(now);
     rep.ai = await readEmployeeWork(token, c.uid, date);
     const text = reportText(rep, now);
-    /* موضوع خاص بكل شركة: اسم مالكها. شركتان لا تتشاركان موضوعًا واحدًا. */
-    const title = 'تقرير NEXUS OFFICE — ' + fmt(now) + (rep.ownerName ? ' — ' + rep.ownerName : '');
+    /* موضوع خاص بكل شركة: عنوان حسابها نفسه (هو ما يميّز الحساب فعلًا).
+       اسم المالك لا يكفي: شركتان قد يحمل الحالة فيهما الاسم نفسه، فيتطابق الموضوعان
+       ويصطدم منع التكرار في المرحّل. العنوان لا يتكرر بين شركتين. */
+    const title = 'تقرير NEXUS OFFICE — ' + fmt(now) + (rep.email ? ' — ' + rep.email : (rep.ownerName ? ' — ' + rep.ownerName : ''));
     const html = reportHtml(rep, now);
     const contentHash = crypto.createHash('sha256').update(text).digest('hex').slice(0, 32);
     await writeLog(token, c.uid, date, {
