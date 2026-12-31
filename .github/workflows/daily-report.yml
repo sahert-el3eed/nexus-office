@@ -1,0 +1,44 @@
+name: التقرير اليومي
+
+on:
+  schedule:
+    # كرون بتوقيت UTC دائمًا — GitHub Actions يتجاهل حقل timezone.
+    # 10:00 UTC = 12:00 بتوقيت القاهرة في التوقيت الشتوي (UTC+2).
+    # في التوقيت الصيفي المصري (UTC+3) يصبح 13:00 القاهرة — الانحراف ساعة مقصود،
+    # لأن الكرون لا يعرف التوقيت المحلي. لا تُعِد حقل timezone ولا تغيّر الرقم.
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: بناء التقرير وكتابته في Firestore
+        env:
+          FB_BOT_EMAIL: ${{ secrets.FB_BOT_EMAIL }}
+          FB_BOT_PASS: ${{ secrets.FB_BOT_PASS }}
+        run: node scripts/daily-report.mjs
+
+      # الإرسال بالبريد بعد كتابة التقرير. فشل المرحّل لا يمسّ التقرير المكتوب:
+      # يُسجَّل delivery=failed على مستند التقرير، والوظيفة تكمل.
+      - name: إرسال التقرير بالبريد عبر مرحّل Gmail
+        continue-on-error: true
+        env:
+          FB_BOT_EMAIL: ${{ secrets.FB_BOT_EMAIL }}
+          FB_BOT_PASS: ${{ secrets.FB_BOT_PASS }}
+          RELAY_URL: ${{ secrets.RELAY_URL }}
+          RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
+        run: node scripts/deliver-report.mjs
