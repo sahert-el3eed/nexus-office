@@ -1,0 +1,36 @@
+name: عمل الموظفين الآلي
+
+# تشغيل واحد في اليوم قبل التقرير: يكتب مخرجًا نصيًا حقيقيًا لموظفتين
+# (أم خالد أفكار، بولتكس جودة) في التطبيق. المفتاح في أسرار المستودع فقط.
+on:
+  schedule:
+    # كرون بتوقيت UTC دائمًا — GitHub Actions يتجاهل حقل timezone.
+    # 07:00 UTC = 09:00 بتوقيت القاهرة في التوقيت الشتوي (UTC+2)، قبل تقرير 12:00.
+    # في التوقيت الصيفي المصري (UTC+3) يصبح 10:00 القاهرة — انحراف ساعة مقصود.
+    # لا تُعِد حقل timezone ولا تغيّر الرقم.
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: employee-work
+  cancel-in-progress: false
+
+jobs:
+  work:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: مخرج نصّي من الموظفتين وكتابته في Firestore
+        env:
+          FB_BOT_EMAIL: ${{ secrets.FB_BOT_EMAIL }}
+          FB_BOT_PASS: ${{ secrets.FB_BOT_PASS }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/employee-work.mjs
