@@ -76,6 +76,26 @@ async function listCompanies(token) {
   return out;
 }
 
+/* بريد مالك الشركة: هوية حساب الشركة أولًا (كما كتبها التطبيق من الجلسة المسجّلة)،
+   ثم حالة المالك، ثم إعدادات التقرير. لا عنوان احتياطي مشترك. */
+function resolveRecipient(company, state) {
+  const owner = (state && state.owner) || {};
+  const settings = (state && state.settings) || {};
+  const report = settings.report || {};
+  const cands = [
+    ['company_account', company && company.data && company.data.email],
+    ['company_owner', owner.email],
+    ['company_settings', report.email]
+  ];
+  for (let i = 0; i < cands.length; i++) {
+    const v = String(cands[i][1] == null ? '' : cands[i][1]).trim();
+    if (v && v.length <= 254 && !/[,;\s]/.test(v) && /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v)) {
+      return { email: v, source: cands[i][0] };
+    }
+  }
+  return { email: '', source: 'none' };
+}
+
 /* يقرأ حالة الشركة من المجموعات المنفصلة، أو من المستند القديم إن لم تُرحَّل بعد */
 async function loadCompanyState(token, company) {
   if (company.data && company.data.state) return company.data.state;
@@ -442,6 +462,10 @@ async function main() {
     const state = await loadCompanyState(token, c);
     if (!state) { console.log('شركة بلا بيانات: ' + c.uid); continue; }
     const rep = buildReport(state, now);
+    /* المستلم من سلطة الحساب، لا من حقل إعدادات وحده. */
+    const rcpt = resolveRecipient(c, state);
+    rep.email = rcpt.email;
+    rep.recipientSource = rcpt.source;
     const date = dayKey(now);
     rep.ai = await readEmployeeWork(token, c.uid, date);
     const text = reportText(rep, now);
@@ -457,6 +481,7 @@ async function main() {
       ownerName: rep.ownerName,
       /* عنوان مالك هذه الشركة فقط. لا عنوان احتياطي مشترك: تقرير بلا عنوان لا يُرسل. */
       toEmail: rep.email || '',
+      recipientSource: rep.recipientSource || 'none',
       title,
       text,
       counts: rep.counts,
@@ -466,10 +491,15 @@ async function main() {
       deliveredAt: null,
       gmailMessageId: null
     });
+    /* فشل صريح لا صامت: سطر في سجل التشغيل باسم الشركة حين لا يوجد بريد مالك صالح. */
+    if (!rep.email) {
+      console.log('::warning::' + c.uid + ' — لا بريد مالك صالح (سجل الشركة ولا الإعدادات) — سيُكتب التقرير ولن يُرسَل لهذه الشركة.');
+    }
     /* المستودع عام: لا يُطبع نص التقرير كاملًا في سجل التشغيل، فقط ملخص الأرقام. */
     console.log('كُتب تقرير ' + date + ' للشركة ' + c.uid + ' في reports/' + c.uid + '/daily/' + date +
       ' — مهام جديدة ' + rep.counts.newTasks + ' · مكتملة ' + rep.counts.doneTasks + ' · نشاط ' + rep.counts.activity +
       ' · موظفون آليون: ' + (rep.ai ? (rep.ai.ok ? (rep.ai.entries.length + ' مخرج') : 'لم يعملوا (مسجّل في التقرير)') : 'لا تشغيل مسجّل') +
+      ' · مصدر المستلم: ' + (rep.recipientSource || 'none') +
       ' · طول النص ' + text.length + ' حرفًا');
   }
 }
