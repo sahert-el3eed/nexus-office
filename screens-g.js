@@ -244,8 +244,9 @@ NX.register('office', {
       else if (!s.members.length) stateLine = 'لا موظف مسند إلى هذه الغرفة';
       else stateLine = s.members.length + ' موظفًا · ' + busy + ' مشغول · ' + s.open.length + ' مهمة مفتوحة';
       return '<button class="room' + (sel === r.key ? ' on' : '') + '" data-act="openRoom" data-id="' + NX.attr(r.key) + '">' +
-        '<div class="room-top"><span class="room-num">' + (ri + 1) + '</span><span class="room-name">' + NX.esc(r.name) + '</span>' +
-        '<span class="room-badge">' + (r.owner ? '★' : (s.members.length || 0)) + '</span></div>' +
+        '<div class="room-top"><span class="room-name">' + NX.esc(r.name) + '</span>' +
+        '<span class="room-badge">' + (r.owner ? '★' : (s.members.length || 0)) + '</span>' +
+        '<span class="room-num">' + (ri + 1) + '</span></div>' +
         '<div class="room-desc">' + NX.esc(r.desc) + '</div>' +
         '<div class="room-state' + (s.members.length || r.owner || r.hr || r.meeting ? '' : ' empty') + '">' + NX.esc(stateLine) + '</div>' +
         '<div class="room-dots">' + s.members.slice(0, 6).map(function (e) {
