@@ -535,3 +535,21 @@ p{margin:0 0 8px}
 .chatx { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; background:var(--white) }
 .chatx-q { font-size:13px; font-weight:700; line-height:1.8; overflow-wrap:anywhere; padding-bottom:8px; border-bottom:1px solid var(--line-2) }
 .chatx-a { font-size:13px; line-height:1.9; margin-top:8px; overflow-wrap:anywhere; color:var(--ink) }
+
+/* ===== خريطة المقر (2D) ===== */
+.office-map { display:grid; grid-template-columns:repeat(2,1fr); gap:10px }
+@media (min-width:760px){ .office-map{ grid-template-columns:repeat(3,1fr) } }
+@media (min-width:1100px){ .office-map{ grid-template-columns:repeat(5,1fr) } }
+.room { text-align:right; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--white);
+  padding:10px 12px; cursor:pointer; display:flex; flex-direction:column; gap:4px; min-height:104px;
+  background-image:linear-gradient(180deg, var(--surface-2) 0 42px, transparent 42px) }
+.room.on { border-color:var(--blue); box-shadow:0 0 0 2px var(--blue-soft) }
+.room-top { display:flex; align-items:center; gap:6px; justify-content:space-between }
+.room-name { font-size:12.5px; font-weight:700; line-height:1.5 }
+.room-badge { font-size:11px; font-weight:700; color:var(--blue); background:var(--blue-soft); border-radius:999px; padding:1px 7px }
+.room-desc { font-size:10.5px; color:var(--grey); line-height:1.6 }
+.room-state { font-size:11px; color:var(--ink); margin-top:auto }
+.room-state.empty { color:var(--grey-2) }
+.room-dots { display:flex; gap:4px; margin-top:4px }
+.rdot { width:6px; height:6px; border-radius:50%; background:var(--green) }
+.rdot.busy { background:var(--amber) }

@@ -182,3 +182,118 @@ NX.syncHud = function () {
   const top = Math.max(0, Math.round(hb.bottom - sb.top) + 8);
   if (cv.style.top !== top + 'px') cv.style.top = top + 'px';
 };
+
+/* ============================ خريطة المقر (2D) ============================ */
+/* الغرف العشر كما في المواصفة. كل غرفة تعرض موظفيها من السجلات الفعلية،
+   وإن لم يكن فيها أحد قال ذلك صراحةً بدل أن يخترع شاغلًا. */
+NX.OFFICE_ROOMS = [
+  { key: 'ceo', name: 'مكتب الرئيس التنفيذي', short: 'الرئيس', desc: 'المالك وحده — كل الاعتمادات تصدر من هنا', owner: true, match: [] },
+  { key: 'director', name: 'مكتب المدير الإداري', short: 'المدير', desc: 'السيد حازم — الإسناد والمراجعة والملخص اليومي', director: true, match: ['منسق عمليات'] },
+  { key: 'creative', name: 'الإبداع والإعلان', short: 'الإبداع', desc: 'أفكار وإبداع إعلاني', match: ['أفكار إبداعية', 'إبداع إعلاني'] },
+  { key: 'visual', name: 'الوسائط البصرية والذكاء الاصطناعي', short: 'الوسائط', desc: 'برومبتات صور، بحث بصري، مونتاج فيديو', match: ['برومبتات الصور', 'بحث بصري', 'مونتاج'] },
+  { key: 'audio', name: 'الصوت والموسيقى', short: 'الصوت', desc: 'مؤثرات صوتية وبحث موسيقي', match: ['مؤثرات صوتية', 'بحث موسيقي'] },
+  { key: 'research', name: 'البحث بالذكاء الاصطناعي', short: 'البحث', desc: 'أدوات الذكاء الاصطناعي', match: ['أدوات ذكاء'] },
+  { key: 'social', name: 'السوشيال ميديا', short: 'السوشيال', desc: 'تحليل ترندات المحتوى', match: ['ترندات'] },
+  { key: 'quality', name: 'ضبط الجودة', short: 'الجودة', desc: 'مراجعة المخرجات قبل العرض', match: ['جودة'] },
+  { key: 'hr', name: 'الموارد البشرية', short: 'الموارد', desc: 'التقييمات والترقيات وخطط التطوير', match: [], hr: true },
+  { key: 'meeting', name: 'قاعة الاجتماعات', short: 'الاجتماعات', desc: 'الاجتماعات والقرارات المسجّلة', match: [], meeting: true }
+];
+
+NX.officeRoomMembers = function (room) {
+  if (!room) return [];
+  if (room.owner) return [];
+  const emps = NX.state.employees || [];
+  if (room.director) return emps.filter(function (e) { return (room.match || []).some(function (k) { return String(e.position || '').indexOf(k) >= 0; }); });
+  if (!room.match || !room.match.length) return [];
+  return emps.filter(function (e) {
+    return room.match.some(function (k) { return String(e.position || '').indexOf(k) >= 0; });
+  });
+};
+
+NX.officeRoomStats = function (room) {
+  const members = NX.officeRoomMembers(room);
+  const ids = members.map(function (e) { return e.id; });
+  const tasks = (NX.state.tasks || []).filter(function (t) { return ids.indexOf(t.assigneeId) >= 0; });
+  const open = tasks.filter(function (t) { return t.status !== 'completed' && t.status !== 'canceled'; });
+  const done = tasks.filter(function (t) { return t.status === 'completed'; });
+  const xp = members.reduce(function (a, e) { return a + NX.empXp(e.id); }, 0);
+  return { members: members, tasks: tasks, open: open, done: done, xp: xp };
+};
+
+NX.register('office', {
+  title: 'خريطة المقر',
+  render: function (p) {
+    const sel = (p && p.room) || NX.ui.tab.officeRoom || '';
+    const rooms = NX.OFFICE_ROOMS;
+    let totalOpen = 0, empty = 0;
+    rooms.forEach(function (r) { const s = NX.officeRoomStats(r); totalOpen += s.open.length; if (!s.members.length && !r.owner && !r.hr && !r.meeting) empty++; });
+
+    let html = '<div class="page-head"><div><h1>خريطة المقر — عشرة أماكن</h1>' +
+      '<div class="sub">' + rooms.length + ' غرفة · ' + totalOpen + ' مهمة مفتوحة · ' + empty + ' غرفة بلا موظف مسند · كل رقم من السجلات</div></div>' +
+      '<div class="spacer"></div><button class="btn" data-act="go" data-screen="hq">المقر ثلاثي الأبعاد</button></div>';
+
+    html += '<div class="office-map">' + rooms.map(function (r) {
+      const s = NX.officeRoomStats(r);
+      const busy = s.members.filter(function (e) { return (NX.state.tasks || []).some(function (t) { return t.assigneeId === e.id && t.status !== 'completed' && t.status !== 'canceled'; }); }).length;
+      let stateLine;
+      if (r.owner) stateLine = 'المالك — إياد ياسر';
+      else if (r.hr) stateLine = 'شاشة الموارد البشرية';
+      else if (r.meeting) stateLine = 'لا اجتماعات مسجّلة بعد';
+      else if (!s.members.length) stateLine = 'لا موظف مسند إلى هذه الغرفة';
+      else stateLine = s.members.length + ' موظفًا · ' + busy + ' مشغول · ' + s.open.length + ' مهمة مفتوحة';
+      return '<button class="room' + (sel === r.key ? ' on' : '') + '" data-act="openRoom" data-id="' + NX.attr(r.key) + '">' +
+        '<div class="room-top"><span class="room-name">' + NX.esc(r.name) + '</span>' +
+        '<span class="room-badge">' + (r.owner ? '★' : (s.members.length || 0)) + '</span></div>' +
+        '<div class="room-desc">' + NX.esc(r.desc) + '</div>' +
+        '<div class="room-state' + (s.members.length || r.owner || r.hr || r.meeting ? '' : ' empty') + '">' + NX.esc(stateLine) + '</div>' +
+        '<div class="room-dots">' + s.members.slice(0, 6).map(function (e) {
+          const isBusy = (NX.state.tasks || []).some(function (t) { return t.assigneeId === e.id && t.status !== 'completed' && t.status !== 'canceled'; });
+          return '<span class="rdot' + (isBusy ? ' busy' : '') + '" title="' + NX.attr(e.name + ' — ' + e.position) + '"></span>';
+        }).join('') + '</div></button>';
+    }).join('') + '</div>';
+
+    if (sel) {
+      const r = rooms.filter(function (x) { return x.key === sel; })[0];
+      if (r) {
+        const s = NX.officeRoomStats(r);
+        html += '<div class="card mt"><div class="card-h"><h3>' + NX.esc(r.name) + '</h3><div class="spacer"></div>' +
+          '<span class="xs muted">' + NX.esc(r.desc) + '</span></div>';
+        if (r.owner) {
+          html += '<div class="small">هذه الغرفة للمالك وحده: الاعتماد والترقية والقرار لا يصدر من غيرها.</div>';
+        } else if (!s.members.length) {
+          html += NX.empty(r.hr ? 'شاشة الموارد البشرية تعرض التقييمات والترقيات' : (r.meeting ? 'لا اجتماعات مسجّلة بعد' : 'لا موظف مسند إلى هذه الغرفة — لا يُخترع شاغل لها'));
+        } else {
+          html += '<table class="tbl tbl-cards"><thead><tr><th>الموظف</th><th>الدور</th><th>المستوى</th><th>XP</th><th>مهام مفتوحة</th><th>الحالة</th></tr></thead><tbody>' +
+            s.members.map(function (e) {
+              const open = (NX.state.tasks || []).filter(function (t) { return t.assigneeId === e.id && t.status !== 'completed' && t.status !== 'canceled'; }).length;
+              const xp = NX.empXp(e.id);
+              const l = NX.levelInfo(xp);
+              return '<tr class="clickable" data-act="openEmp" data-id="' + NX.attr(e.id) + '">' +
+                '<td class="t-title">' + NX.personCell(e) + '</td>' +
+                '<td class="small" data-l="الدور">' + NX.esc(e.position) + '</td>' +
+                '<td data-l="المستوى">L' + l.level + ' · ' + NX.esc(l.name) + '</td>' +
+                '<td class="num" data-l="XP">' + xp + '</td>' +
+                '<td class="num" data-l="مهام مفتوحة">' + open + '</td>' +
+                '<td data-l="الحالة">' + (e.aiActive === false ? '<span class="badge-i b-critical">غير مُنتج</span>' : (open ? '<span class="badge-i b-in_progress">مشغول</span>' : '<span class="badge-i b-completed">متاح</span>')) + '</td></tr>';
+            }).join('') + '</tbody></table>';
+          if (s.open.length) {
+            html += '<div class="divider"></div><div class="small"><strong>مهام الغرفة المفتوحة:</strong></div><div class="tl mt-s">' +
+              s.open.slice(0, 8).map(function (t) {
+                return '<div class="tl-item"><div class="tl-t"><span class="mono xs">' + NX.esc(t.id) + '</span> ' + NX.esc(t.title) + '</div>' +
+                  '<div class="tl-m">' + NX.statusBadge(t.status) + ' · ' + NX.fmtDate(t.deadline) + '</div></div>';
+              }).join('') + '</div>';
+          }
+        }
+        html += '</div>';
+      }
+    }
+
+    html += '<div class="note mt"><strong>ما هذه الخريطة.</strong> الغرف عشر، والموظفون فيها حسب أدوارهم المسجّلة في دليل الشركة، والأرقام من المهام والخبرة الفعلية. الغرفة التي لا موظف لها تُقال بلا موظف. الحالة «مشغول» تعني مهمة مفتوحة مسندة إليه الآن، لا نشاطًا متخيَّلًا.</div>';
+    return html;
+  }
+});
+
+NX.act.openRoom = function (d) {
+  NX.ui.tab.officeRoom = (NX.ui.tab.officeRoom === d.id) ? '' : d.id;
+  NX.go('office', { room: NX.ui.tab.officeRoom });
+};

@@ -7,7 +7,8 @@ NX.NAV = [
     ['dashboard', 'لوحة التحكم', 'grid'],
     ['director', 'مكتب المدير', 'star'],
     ['hazem', 'محادثة حازم', 'mail'],
-    ['hq', 'المقر الافتراضي', 'building']
+    ['hq', 'المقر الافتراضي', 'building'],
+    ['office', 'خريطة المقر', 'grid']
   ]},
   { group: 'العمل', items: [
     ['employees', 'الموظفون', 'users'],
