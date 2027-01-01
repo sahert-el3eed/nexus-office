@@ -15,6 +15,7 @@
    غير الشركة المالكة، ولا يكتب أي مفتاح في المستودع أو الصفحة.
    ============================================================ */
 import fs from 'node:fs/promises';
+import { drainCeoChat } from './ceo-chat.mjs';
 
 const API_KEY = process.env.FB_API_KEY || 'AIzaSyCGJlI_oLLRlGKTL2HtGzfk6vEL9C83U9U';
 const PROJECT = process.env.FB_PROJECT || 'nexus-office-20d98';
@@ -892,6 +893,24 @@ async function main() {
 
   console.log('\nالخلاصة: ' + (review ? 'مخرجان حقيقيان' : 'مخرج واحد') + '. مستند العمل مكتوب تحت reports، و' +
     (directWrites ? 'كتابة مباشرة للمهام: ' + directWrites : 'لا كتابة مباشرة للمهام (التطبيق سيُنشئها عند الفتح)'));
+
+  /* 5) صندوق الرئيس: تفريغ أسئلة المحادثة بعد العمل اليومي — حصة اليوم للموظفين أولًا،
+     فإن نفدت حصة النموذج قال حازم ذلك صراحةً ولم يُنادَ النموذج مرة أخرى. */
+  try {
+    const chatState = {
+      tasks: tasks,
+      problems: await readCol(token, 'problems').catch(function () { return []; }),
+      employees: await readCol(token, 'employees').catch(function () { return []; }),
+      xpTx: await readCol(token, 'xpTx').catch(function () { return []; })
+    };
+    const chat = await drainCeoChat({
+      token: token, generate: generate, writeDoc: writeDoc, company: COMPANY,
+      state: chatState, date: date, atText: stamp(now), dryRun: DRY
+    });
+    console.log('محادثة الرئيس: ' + JSON.stringify(chat));
+  } catch (e) {
+    console.log('تعذّر تفريغ محادثة الرئيس (لا يُسقط التشغيل اليومي): ' + String(e.message).slice(0, 200));
+  }
 }
 
 async function recordFailure(token, e, stage, nowIso, runId, assignment) {
@@ -950,6 +969,16 @@ async function recordFailure(token, e, stage, nowIso, runId, assignment) {
       error: String(e.message).slice(0, 500), quota: quota, dryRun: DRY
     });
   } catch (w) { /* التسجيل ليس حرجًا */ }
+
+  /* أسئلة الرئيس المعلّقة: إن نفدت الحصة قال ذلك صراحةً بدل أن يترك السؤال بلا جواب */
+  try {
+    const chat = await drainCeoChat({
+      token: token, generate: generate, writeDoc: writeDoc, company: COMPANY,
+      quotaExhausted: quota, state: { tasks: [], problems: [], employees: [], xpTx: [] },
+      date: dayKey(new Date(nowIso)), atText: stamp(new Date(nowIso)), dryRun: DRY
+    });
+    console.log('محادثة الرئيس (بعد فشل التشغيل): ' + JSON.stringify(chat));
+  } catch (w) { console.log('تعذّر تفريغ المحادثة بعد الفشل: ' + String(w.message).slice(0, 160)); }
 }
 
 /* للاختبار المحلي فقط: NX_LIB_ONLY=1 يمنع التشغيل التلقائي ويسمح باستيراد الدوال */

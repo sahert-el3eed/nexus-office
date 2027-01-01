@@ -6,6 +6,7 @@ NX.NAV = [
   { group: 'القيادة', items: [
     ['dashboard', 'لوحة التحكم', 'grid'],
     ['director', 'مكتب المدير', 'star'],
+    ['hazem', 'محادثة حازم', 'mail'],
     ['hq', 'المقر الافتراضي', 'building']
   ]},
   { group: 'العمل', items: [
@@ -161,6 +162,8 @@ NX.showAuth = function (mode, err) {
           NX.state.owner.lastLogin = NX.now();
           return NX.store.readDailyReport(uid).catch(function () { return null; }).then(function () {
             return NX.store.syncAiWork(uid);
+          }).then(function () {
+            return NX.store.syncCeoChat(uid).catch(function () { return null; });
           }).then(function () {
             NX.store.startAiWorkWatch(uid);
             NX.save();
@@ -482,6 +485,7 @@ document.addEventListener('DOMContentLoaded', function () {
         return NX.store.readDailyReport(user.uid).catch(function () { return null; }).then(function () {
           return NX.store.syncAiWork(user.uid);
         }).then(function (res) {
+          NX.store.syncCeoChat(user.uid).catch(function () { return null; });
           NX.store.startAiWorkWatch(user.uid);
           NX.save();
           NX.recalcAll();

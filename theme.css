@@ -1,0 +1,37 @@
+/* ============================================================
+   NEXUS OFFICE — طبقة الهوية البصرية الوحيدة
+   كل لون وخط ونصف قطر وظل ومسافة تُعرَّف هنا فقط، والباقي يستخدمها.
+   تغيير الشكل = تغيير القيم في هذا الملف، بلا لمس أي منطق.
+   لا تُضاف ألوان صريحة في styles.css أو في الشاشات.
+   ============================================================ */
+:root{
+  /* الهوية الأساسية */
+  --navy:#0f1e3d; --navy-2:#16294f; --navy-3:#1e355f; --navy-4:#2a4a86; --navy-5:#0c1730;
+  --blue:#2f6fed; --blue-soft:#e8f0fe; --blue-mid:#6aa8f7; --blue-tint:#f2f7ff; --blue-line:#dbe6f8;
+  /* الأسطح والخطوط */
+  --white:#ffffff; --bg:#f4f7fc; --line:#e2e8f2; --line-2:#eef2f9;
+  --surface-2:#f8fafd; --surface-3:#fbfdff; --surface-4:#fbfcfe;
+  /* النصوص */
+  --grey:#64748b; --grey-2:#8a97ab; --grey-3:#8b98ad; --grey-4:#5b6b85; --ink:#111c33;
+  /* الحالات */
+  --green:#12805c; --green-soft:#e3f6ee; --green-dark:#0d6a4c;
+  --amber:#9a6207; --amber-soft:#fdf3e2; --amber-dark:#8a5a06; --amber-line:#fbe9c8; --amber-tint:#fffaf0;
+  --red:#b3261e; --red-soft:#fdecea; --red-bright:#ff5b4a;
+  --violet:#5b3fbf; --violet-soft:#efeafe;
+  /* الشكل */
+  --radius:14px; --radius-sm:10px;
+  --space-1:6px; --space-2:10px; --space-3:14px; --space-4:18px;
+  --shadow:0 1px 2px rgba(16,30,61,.06),0 8px 24px rgba(16,30,61,.06);
+  --shadow-lg:0 20px 60px rgba(9,20,44,.22);
+  --font:"Segoe UI",Tahoma,"Noto Kufi Arabic","Helvetica Neue",Arial,sans-serif;
+}
+
+/* الوضع الليلي: نفس الأسماء، قيم مختلفة — لا يتغيّر أي منطق ولا أي شاشة */
+html[data-theme="dark"]{
+  --white:#141a24; --bg:#0d1219; --line:#232c3a; --line-2:#1b2430;
+  --surface-2:#161d28; --surface-3:#151b25; --surface-4:#151b25;
+  --ink:#e8eef8; --grey:#9aa8bd; --grey-2:#8494ab; --grey-3:#7d8ca3; --grey-4:#a7b4c7;
+  --navy:#0a1220; --navy-2:#0d1626; --navy-3:#122038;
+  --blue-soft:#16233a; --blue-tint:#141d2b; --blue-line:#243550;
+  --green-soft:#12261f; --amber-soft:#2a2113; --red-soft:#2a1715; --violet-soft:#1d1a30;
+}

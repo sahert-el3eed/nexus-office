@@ -94,7 +94,7 @@ NX.blankState = function () {
     employees: [],
     tasks: [], projects: [], meetings: [], xpTx: [], promotions: [], evaluations: [], devPlans: [],
     ideas: [], ideaEvals: [], knowledge: [], channels: [], messages: [],
-    notifications: [], problems: [], approvals: [], activity: [], reports: [],
+    notifications: [], problems: [], approvals: [], activity: [], reports: [], ceoChat: [],
     settings: JSON.parse(JSON.stringify(NX.DEFAULT_SETTINGS))
   };
   s.employees = NX.EMPLOYEES.map(function (e) {
@@ -144,7 +144,7 @@ NX.migrate = function (s) {
   Object.keys(b).forEach(function (k) { if (s[k] === undefined) s[k] = b[k]; });
   ['tasks', 'projects', 'meetings', 'xpTx', 'promotions', 'evaluations', 'devPlans', 'ideas',
     'ideaEvals', 'knowledge', 'channels', 'messages', 'notifications', 'problems', 'approvals',
-    'activity', 'reports', 'employees'].forEach(function (k) {
+    'activity', 'reports', 'employees', 'ceoChat'].forEach(function (k) {
       if (!Array.isArray(s[k])) s[k] = [];
     });
   s.settings = Object.assign({}, b.settings, s.settings || {});

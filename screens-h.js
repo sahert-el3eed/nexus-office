@@ -235,3 +235,61 @@ NX.act.inboxReadAll = function () {
   NX.save(); NX.refreshBell(); NX.go('inbox');
   NX.toast('عُلّمت ' + n + ' رسالة كمقروءة', 'ok');
 };
+
+/* ============================ محادثة حازم ============================ */
+NX.CHAT_WAIT_LINE = 'لا يوجد رد فوري في هذا الإصدار. طلبك يُكتب في سجل الشركة، ويقرأه التشغيل اليومي (09:00 بتوقيت القاهرة) ويجيب عليه. حصة النموذج المجانية تُستهلك أولًا في عمل الموظفين اليومي.';
+
+NX.register('hazem', {
+  title: 'محادثة حازم',
+  render: function () {
+    const list = (NX.state.ceoChat || []).slice().sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
+    const st = NX.store.ceoChatStatus || {};
+    const waiting = list.filter(function (x) { return (x.status || 'queued') === 'queued'; }).length;
+    let html = '<div class="page-head"><div><h1>محادثة السيد حازم</h1>' +
+      '<div class="sub">' + list.length + ' رسالة · ' + waiting + ' بانتظار التشغيل · الجواب مخرج نموذج، وليس اعتمادًا</div></div></div>';
+
+    if (st.status === 'failed') {
+      html += '<div class="ai-fail">تعذّرت قراءة الأجوبة من السجل: ' + NX.esc(st.error || '') +
+        '. الأسئلة محفوظة، لكن قد لا يظهر الرد هنا حتى تعود القراءة.</div>';
+    }
+
+    html += '<div class="card"><div class="card-h"><h3>اسأل حازم</h3></div>' +
+      '<div class="field"><label>سؤالك</label><textarea id="hazemQ" rows="3" placeholder="مثال: ما أهم ما يحتاج قراري اليوم؟"></textarea></div>' +
+      '<div class="row mt-s"><button class="btn primary" data-act="askHazem">أرسل السؤال</button>' +
+      '<span class="xs muted">' + NX.esc(NX.CHAT_WAIT_LINE) + '</span></div></div>';
+
+    html += '<div class="card mt"><div class="card-h"><h3>الرسائل</h3><div class="spacer"></div>' +
+      '<span class="xs muted">' + (st.at ? ('آخر قراءة: ' + NX.relTime(st.at)) : 'لم تُقرأ بعد') + '</span></div>' +
+      (list.length ? list.map(function (m) {
+        const s = m.status || 'queued';
+        let badge = 'b-under_review', label = 'بانتظار التشغيل';
+        if (s === 'answered') { badge = 'b-completed'; label = 'أُجيب'; }
+        else if (s === 'quota') { badge = 'b-critical'; label = 'خلصت الحصة'; }
+        else if (s === 'failed') { badge = 'b-critical'; label = 'فشل الرد'; }
+        return '<div class="chatx"><div class="chatx-q"><span class="xs muted">' + NX.relTime(m.at) + '</span><div>' + NX.nl2br(NX.esc(m.q)) + '</div></div>' +
+          '<div class="chatx-a"><span class="badge-i ' + badge + '">' + label + '</span>' +
+          (s === 'answered'
+            ? '<div class="mt-s">' + NX.nl2br(NX.esc(m.a)) + '</div>' +
+              '<div class="xs muted mt-s">مخرج نموذج' + (m.model ? ' (' + NX.esc(m.model) + ')' : '') + ' — ليس اعتمادًا ولا قرارًا. القرار بيدك في شاشة الموافقات.</div>'
+            : (s === 'quota'
+              ? '<div class="mt-s">' + NX.nl2br(NX.esc(m.a || 'خلصت حصة النهاردة.')) + '</div>'
+              : (s === 'failed'
+                ? '<div class="mt-s">' + NX.nl2br(NX.esc(m.a || 'تعذّر الحصول على رد هذه المرة.')) + '</div><div class="xs muted mt-s">الطلب باقٍ وسيُعاد في التشغيل القادم.</div>'
+                : '<div class="mt-s small muted">' + NX.esc(NX.CHAT_WAIT_LINE) + '</div>'))) +
+          '</div></div>';
+      }).join('') : NX.empty('لا رسائل بعد')) + '</div>';
+
+    html += '<div class="note mt"><strong>ما هذه المحادثة وما ليست.</strong> حازم هنا يقرأ سجلات شركتك ويكتب جوابًا كنموذج لغوي، ثم يُحفظ الجواب في السجل ويظهر لك. لا يستطيع اعتماد ترقية، ولا إنشاء مهمة، ولا تغيير أي سجل، ولا إرسال بريد. إن لم يكن الجواب في السجلات قال ذلك ولم يخترع. المفتاح لا يوجد في الصفحة إطلاقًا: النداء يحدث داخل تشغيل GitHub Actions وحده.</div>';
+    return html;
+  }
+});
+
+NX.act.askHazem = function () {
+  const el = document.getElementById('hazemQ');
+  const q = el ? String(el.value || '').trim() : '';
+  if (!q) { NX.toast('اكتب سؤالك أولًا', 'warn'); return; }
+  const rec = NX.store.askHazem(q);
+  if (!rec) { NX.toast('تعذّر حفظ السؤال', 'bad'); return; }
+  NX.go('hazem');
+  NX.toast('حُفظ السؤال — سيُجاب في التشغيل القادم', 'ok');
+};

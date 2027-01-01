@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.14
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.11.0
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
    ضمانات هذه الطبقة (1.10.0 — سلامة البيانات):
@@ -42,7 +42,7 @@ NX.store = {
 NX.store.COLLECTIONS = [
   'employees', 'tasks', 'projects', 'meetings', 'messages', 'reports',
   'xpTx', 'approvals', 'knowledge', 'activity', 'notifications', 'problems',
-  'ideas', 'ideaEvals', 'devPlans', 'promotions', 'evaluations', 'channels'
+  'ideas', 'ideaEvals', 'devPlans', 'promotions', 'evaluations', 'channels', 'ceoChat'
 ];
 
 NX.store.META_FIELDS = ['owner', 'settings', 'director', 'schema'];
@@ -1554,6 +1554,71 @@ NX.store.materializeAiWork = function (state, work) {
   return out;
 };
 
+/* ===== محادثة الرئيس التنفيذي مع السيد حازم =====
+   الطلب يُكتب في companies/{uid}/ceoChat (المالك وحده يكتب هناك).
+   الجواب يصل من reports/{uid}/ceoChat حيث تكتب الأتمتة وحدها.
+   لا يوجد رد فوري: الحالة «بانتظار التشغيل القادم» تبقى حتى يصل الرد فعلًا. */
+NX.store.askHazem = function (text) {
+  const q = String(text || '').trim();
+  if (!q) return null;
+  if (!NX.state) return null;
+  const id = 'chat-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+  NX.state.ceoChat = NX.state.ceoChat || [];
+  const rec = {
+    id: id, q: q.slice(0, 1200), at: NX.now(), status: 'queued',
+    a: '', model: '', source: 'ceo'
+  };
+  NX.state.ceoChat.push(rec);
+  NX.save();
+  return rec;
+};
+
+NX.store.ceoChatStatus = { status: 'idle', answers: 0, error: null, at: null };
+
+NX.store.syncCeoChat = function (uid) {
+  const db = NX.cloud && NX.cloud.db;
+  if (!db || !NX.state || !uid) {
+    NX.store.ceoChatStatus = { status: 'skipped', answers: 0, error: null, at: NX.now() };
+    return Promise.resolve(NX.store.ceoChatStatus);
+  }
+  const col = db.collection('reports').doc(uid).collection('ceoChat');
+  let q = col;
+  if (q.orderBy) q = q.orderBy('at', 'desc');
+  if (q.limit) q = q.limit(30);
+  if (!q.get) return Promise.resolve({ status: 'unsupported', answers: 0, error: null, at: NX.now() });
+  return q.get().then(function (snap) {
+    const docs = (snap && snap.docs) || [];
+    let changed = 0;
+    NX.state.ceoChat = NX.state.ceoChat || [];
+    docs.forEach(function (d) {
+      let data = null;
+      try { data = typeof d.data === 'function' ? d.data() : d; } catch (e) { data = null; }
+      if (!data || !data.id) return;
+      let rec = NX.state.ceoChat.filter(function (x) { return x.id === data.id; })[0];
+      if (!rec) {
+        rec = { id: data.id, q: String(data.q || ''), at: data.at || '', status: 'queued', a: '', model: '' };
+        NX.state.ceoChat.push(rec);
+        changed++;
+      }
+      const st = String(data.status || (data.ok ? 'answered' : 'failed'));
+      if (rec.a !== String(data.a || '') || rec.status !== st || rec.model !== String(data.model || '')) {
+        rec.a = String(data.a || '');
+        rec.status = st;
+        rec.model = String(data.model || '');
+        rec.answeredAt = data.at || rec.answeredAt || '';
+        if (data.error) rec.error = String(data.error);
+        changed++;
+      }
+    });
+    NX.store.ceoChatStatus = { status: 'ok', answers: docs.length, error: null, at: NX.now() };
+    if (changed) NX.save();
+    return NX.store.ceoChatStatus;
+  }).catch(function (e) {
+    NX.store.ceoChatStatus = { status: 'failed', answers: 0, error: String((e && e.message) || e).slice(0, 200), at: NX.now() };
+    return NX.store.ceoChatStatus;
+  });
+};
+
 /* قراءة كل مستندات العمل غير المعالجة، على صفحات، مع علامة مائية دائمة.
    لا نُسقط مستندًا قديمًا لأن الشركة لم تُفتح أيامًا، ولا نُخفي فشل القراءة. */
 NX.store.syncAiWork = function (uid, opts) {
@@ -1744,7 +1809,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.14';
+NX.store.VERSION = '1.11.0';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {
