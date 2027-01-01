@@ -74,7 +74,7 @@ NX.openProjectModal = function (id) {
 
   body += '<div class="divider"></div><div class="card-h"><h3>المراحل</h3><div class="spacer"></div>' +
     '<button class="btn sm" data-act="addMilestone" data-id="' + NX.attr(id) + '">+ مرحلة</button></div>';
-  body += ((p.milestones || []).length ? '<table class="tbl"><thead><tr><th></th><th>المرحلة</th><th>الاستحقاق</th></tr></thead><tbody>' +
+  body += ((p.milestones || []).length ? '<table class="tbl ms-tbl"><thead><tr><th></th><th>المرحلة</th><th>الاستحقاق</th></tr></thead><tbody>' +
     p.milestones.map(function (m, i) {
       return '<tr><td><input type="checkbox" data-act="toggleMilestone" data-id="' + NX.attr(id) + '" data-i="' + i + '"' + (m.done ? ' checked' : '') + '></td>' +
         '<td>' + NX.esc(m.title) + '</td><td class="small">' + NX.fmtDate(m.due) + '</td></tr>';
