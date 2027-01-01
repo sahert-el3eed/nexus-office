@@ -338,8 +338,32 @@ NX.globalSearch = function (q) {
   NX.state.reports.forEach(function (r) {
     if ((r.id + ' ' + r.title).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'تقرير', t: r.id + ' — ' + r.title, act: 'openReport', id: r.id });
   });
-  box.innerHTML = res.length ? res.slice(0, 12).map(function (r) {
-    return '<button class="sr-item" data-act="' + r.act + '" data-id="' + NX.attr(r.id) + '" type="button">' +
+  (NX.state.problems || []).forEach(function (p) {
+    if ((p.id + ' ' + p.title + ' ' + (p.cause || '')).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'مشكلة', t: p.title, act: 'go', screen: 'problems', id: p.id });
+  });
+  (NX.state.approvals || []).forEach(function (a) {
+    if ((a.id + ' ' + (a.title || '') + ' ' + (a.employeeName || '')).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'اعتماد', t: (a.title || a.id), act: 'go', screen: 'approvals', id: a.id });
+  });
+  (NX.state.notifications || []).forEach(function (n) {
+    if ((n.title + ' ' + (n.body || '')).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'رسالة', t: n.title, act: 'openNotif', id: n.id });
+  });
+  (NX.state.ceoChat || []).forEach(function (c) {
+    if ((c.q + ' ' + (c.a || '')).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'محادثة حازم', t: String(c.q).slice(0, 60), act: 'go', screen: 'hazem', id: c.id });
+  });
+  (NX.state.activity || []).forEach(function (a) {
+    if ((a.action + ' ' + (a.detail || '')).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'نشاط', t: a.action + (a.detail ? ' — ' + String(a.detail).slice(0, 50) : ''), act: 'go', screen: 'activity', id: a.id });
+  });
+  /* الشاشات: تُبحث بالاسم أيضًا حتى يكون البحث لوحة أوامر لا بحث بيانات فقط */
+  NX.NAV.forEach(function (g) {
+    g.items.forEach(function (it) {
+      if (!it[0] || !NX.SCREENS[it[0]]) return;
+      const label = it[1];
+      if (String(label).toLowerCase().indexOf(ql) >= 0) res.push({ k: 'شاشة', t: label, act: 'go', screen: it[0], id: '' });
+    });
+  });
+  box.innerHTML = res.length ? res.slice(0, 14).map(function (r) {
+    return '<button class="sr-item" data-act="' + r.act + '" data-id="' + NX.attr(r.id) + '"' +
+      (r.screen ? ' data-screen="' + NX.attr(r.screen) + '"' : '') + ' type="button">' +
       '<div class="sr-k">' + NX.esc(r.k) + '</div><div class="sr-t">' + NX.esc(r.t) + '</div></button>';
   }).join('') : '<div class="sr-item"><div class="sr-t muted">لا نتائج</div></div>';
   box.hidden = false;
@@ -406,7 +430,22 @@ document.addEventListener('keydown', function (ev) {
     if (btn) NX.act.sendMsg(btn.dataset, btn, ev);
   }
   if (ev.key === 'Escape') NX.closeModal();
+  /* لوحة الأوامر: Ctrl/⌘ + K يفتح البحث الشامل ويضع المؤشر فيه */
+  if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'k' || ev.key === 'K')) {
+    ev.preventDefault();
+    NX.openPalette();
+  }
 });
+
+NX.openPalette = function () {
+  const bar = document.querySelector('.topbar');
+  const inp = document.getElementById('globalSearch');
+  if (!bar || !inp) return;
+  bar.classList.add('search-open');
+  inp.focus();
+  inp.select();
+  NX.globalSearch(inp.value || '');
+};
 
 document.addEventListener('DOMContentLoaded', function () {
   const loaded = NX.load();
