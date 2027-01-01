@@ -22,6 +22,7 @@ NX.NAV = [
     ['knowledge', 'ذكاء الشركة', 'spark']
   ]},
   { group: 'المتابعة', items: [
+    ['inbox', 'صندوق الرئيس', 'mail'],
     ['reports', 'التقارير', 'report'],
     ['approvals', 'الموافقات', 'check'],
     ['conflicts', 'التعارضات', 'alert'],

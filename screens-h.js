@@ -159,3 +159,79 @@ NX.act.confRestoreMine = function (d) {
     NX.toast('تغيّرت نسخة السحابة مرة أخرى — لم يُدهس شيء، راجع التعارض', 'warn');
   });
 };
+
+/* ============================ صندوق الرئيس التنفيذي ============================ */
+NX.inboxCat = function (n) {
+  const cats = (NX.store && NX.store.INBOX_CATS) || [];
+  const k = n.cat || n.type || 'system';
+  const c = cats.filter(function (x) { return x.key === k; })[0];
+  return c || { key: 'system', label: 'النظام' };
+};
+
+NX.register('inbox', {
+  title: 'صندوق الرئيس التنفيذي',
+  render: function () {
+    const f = NX.ui.tab.inbox || (NX.ui.tab.inbox = { cat: 'all', unread: false });
+    const all = (NX.state.notifications || []).slice().sort(function (a, b) { return String(b.ts || '').localeCompare(String(a.ts || '')); });
+    const cats = NX.store.INBOX_CATS;
+    const counts = {};
+    cats.forEach(function (c) { counts[c.key] = 0; });
+    let unread = 0;
+    all.forEach(function (n) {
+      const k = NX.inboxCat(n).key;
+      if (!(k in counts)) counts[k] = 0;
+      counts[k]++;
+      if (!n.read) unread++;
+    });
+    let list = all;
+    if (f.cat !== 'all') list = list.filter(function (n) { return NX.inboxCat(n).key === f.cat; });
+    if (f.unread) list = list.filter(function (n) { return !n.read; });
+
+    let html = '<div class="page-head"><div><h1>صندوق الرئيس التنفيذي</h1>' +
+      '<div class="sub">' + all.length + ' رسالة · ' + unread + ' غير مقروءة · كلها من سجلات الشركة الفعلية</div></div>' +
+      '<div class="spacer"></div>' +
+      (unread ? '<button class="btn" data-act="inboxReadAll">تحديد الكل كمقروء</button>' : '') + '</div>';
+
+    html += '<div class="row wrap mb">' +
+      '<button class="chip' + (f.cat === 'all' ? ' on' : '') + '" data-act="inboxCat" data-id="all">الكل (' + all.length + ')</button>' +
+      cats.map(function (c) {
+        return '<button class="chip' + (f.cat === c.key ? ' on' : '') + '" data-act="inboxCat" data-id="' + NX.attr(c.key) + '">' +
+          NX.esc(c.label) + ' (' + (counts[c.key] || 0) + ')</button>';
+      }).join('') +
+      '<button class="chip' + (f.unread ? ' on' : '') + '" data-act="inboxUnread">غير المقروءة فقط</button>' +
+      '</div>';
+
+    html += '<div class="card pad0">' + (list.length ? list.slice(0, 80).map(function (n) {
+      const c = NX.inboxCat(n);
+      return '<div class="ibx' + (n.read ? '' : ' unread') + '" data-act="openNotif" data-id="' + NX.attr(n.id) + '">' +
+        '<div class="ibx-dot"></div>' +
+        '<div class="ibx-main"><div class="ibx-t"><span class="badge-i b-in_progress">' + NX.esc(c.label) + '</span> ' + NX.esc(n.title) + '</div>' +
+        (n.body ? '<div class="ibx-b">' + NX.esc(n.body) + '</div>' : '') +
+        '<div class="ibx-m">' + NX.esc(n.from || '') + (n.from ? ' · ' : '') + NX.relTime(n.ts) + '</div></div>' +
+        (n.link ? '<span class="ibx-go">فتح</span>' : '') + '</div>';
+    }).join('') : NX.empty('لا رسائل في هذا التصنيف')) + '</div>';
+
+    html += '<div class="note mt"><strong>ما هذا الصندوق وما ليس هو.</strong> كل رسالة هنا مكتوبة من سجل فعلي: تعليق مدير على مهمة، مشكلة فتحها، ملخص تشغيل، ترشيح، أو فشل تشغيل. لا يوجد تنبيه تجريبي ولا عدّاد مزخرف. فتح الرسالة يعلّمها مقروءة وينقلك إلى مصدرها، ولا يعتمد شيئًا: الاعتماد يبقى زرًّا بيدك في شاشة الموافقات.</div>';
+    return html;
+  }
+});
+
+NX.act.inboxCat = function (d) {
+  const f = NX.ui.tab.inbox || (NX.ui.tab.inbox = { cat: 'all', unread: false });
+  f.cat = d.id;
+  NX.render();
+};
+
+NX.act.inboxUnread = function () {
+  const f = NX.ui.tab.inbox || (NX.ui.tab.inbox = { cat: 'all', unread: false });
+  f.unread = !f.unread;
+  NX.render();
+};
+
+NX.act.inboxReadAll = function () {
+  let n = 0;
+  (NX.state.notifications || []).forEach(function (x) { if (!x.read) { x.read = true; n++; } });
+  if (!n) return;
+  NX.save(); NX.refreshBell(); NX.render();
+  NX.toast('عُلّمت ' + n + ' رسالة كمقروءة', 'ok');
+};

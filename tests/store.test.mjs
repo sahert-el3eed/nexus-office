@@ -1342,8 +1342,32 @@ async function test36() {
     JSON.stringify({ n: st2.approvals.length, xpAt: ap.xpAt }));
 }
 
+async function test37() {
+  const NX = makeSandbox(makeDb(), makeStorage());
+  const st = { tasks: [{ id: 'TSK-0001', title: 'مهمة', status: 'under_review', comments: [], history: [] }],
+    problems: [], approvals: [], employees: [{ id: 'EMP-01', name: 'أم خالد' }], director: {}, notifications: [] };
+  const base = { date: '2027-01-03', runId: 'ai-2027-01-03', at: '2027-01-03T07:00:00.000Z', ok: true, entries: [],
+    director: { kind: 'comment', model: 'gemini-x', at: '2027-01-03T07:00:00.000Z', atText: '3 يناير',
+      comment: { taskId: 'TSK-0001', text: 'المخرج يحتاج تحققًا.' } } };
+  const r1 = NX.store.materializeAiWork(st, base);
+  const r2 = NX.store.materializeAiWork(st, base);
+  const n = st.notifications[0] || {};
+  check('37أ. تنبيه واحد للتعليق، لا يتكرر في التشغيل نفسه',
+    r1.inbox === 1 && r2.inbox === 0 && st.notifications.length === 1 && n.cat === 'director' && !n.read,
+    'inbox=' + r1.inbox + '/' + r2.inbox + ' n=' + st.notifications.length + ' cat=' + n.cat);
+  check('37ب. التنبيه يفتح مصدره (المهمة) ولا يعتمد شيئًا',
+    n.link && n.link.screen === 'tasks' && n.link.id === 'TSK-0001' && st.tasks[0].status === 'under_review',
+    JSON.stringify(n.link) + ' status=' + st.tasks[0].status);
+
+  const fail = { date: '2027-01-04', runId: 'ai-2027-01-04', at: '2027-01-04T07:00:00.000Z', ok: false, quota: true, error: 'quota', entries: [] };
+  NX.store.materializeAiWork(st, fail);
+  const f = st.notifications.filter(function (x) { return x.cat === 'system'; })[0] || {};
+  check('37ج. نفاد الحصة يصل كتنبيه نظام صريح', /نفد الحد/.test(f.title || '') && f.link && f.link.screen === 'problems',
+    JSON.stringify({ t: f.title, l: f.link }));
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33, test34, test35, test36];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33, test34, test35, test36, test37];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();

@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.12
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.13
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
    ضمانات هذه الطبقة (1.10.0 — سلامة البيانات):
@@ -1218,8 +1218,37 @@ NX.store.realXp = function (state, empId) {
     .reduce(function (a, t) { return a + Number(t.amount || 0); }, 0);
 };
 
+/* تنبيه داخل صندوق الرئيس التنفيذي — معرّفه ثابت فلا يتكرر، ويُحدَّث نصّه إن تغيّر.
+   التنبيه لا يعتمد شيئًا: يفتح الشاشة المرتبطة فقط. */
+NX.store.INBOX_CATS = [
+  { key: 'director', label: 'المدير الإداري' },
+  { key: 'problem', label: 'مشكلات' },
+  { key: 'approval', label: 'ترشيحات واعتمادات' },
+  { key: 'report', label: 'تقارير' },
+  { key: 'system', label: 'النظام' }
+];
+
+NX.store.inboxAdd = function (state, o) {
+  if (!state || !o || !o.id) return 0;
+  state.notifications = state.notifications || [];
+  const ex = state.notifications.filter(function (n) { return n.id === o.id; })[0];
+  if (ex) {
+    if (String(ex.title) !== String(o.title) || String(ex.body) !== String(o.body)) {
+      ex.title = o.title; ex.body = o.body; ex.ts = o.ts || ex.ts; ex.link = o.link || ex.link;
+      return 1;
+    }
+    return 0;
+  }
+  state.notifications.unshift({
+    id: o.id, ts: o.ts || '', type: o.cat || 'system', cat: o.cat || 'system',
+    title: o.title || '', body: o.body || '', link: o.link || null, read: false, from: o.from || ''
+  });
+  if (state.notifications.length > 300) state.notifications.length = 300;
+  return 1;
+};
+
 NX.store.materializeAiWork = function (state, work) {
-  const out = { added: 0, updated: 0, held: 0, assigned: 0, xp: 0 };
+  const out = { added: 0, updated: 0, held: 0, assigned: 0, xp: 0, inbox: 0 };
   if (!state || !work) return out;
   const date = String(work.date || '').trim();
   if (!date) return out;
@@ -1250,6 +1279,12 @@ NX.store.materializeAiWork = function (state, work) {
       });
       out.added++;
     }
+    out.inbox += NX.store.inboxAdd(state, {
+      id: 'ntf-ai-fail-' + date, cat: 'system', ts: work.at || '', from: 'النظام',
+      title: work.quota ? 'نفد الحد المجاني: لا مخرج اليوم' : 'تعذّر تشغيل الموظف اليوم',
+      body: 'لم يُكتب أي مخرج ولم تُنشأ مهمة. السبب مسجَّل في المشكلات.',
+      link: { screen: 'problems' }
+    });
     return out;
   }
 
@@ -1477,6 +1512,45 @@ NX.store.materializeAiWork = function (state, work) {
       });
     }
   });
+
+  /* ===== صندوق الرئيس التنفيذي: تنبيه واحد لكل حدث من عمل اليوم ===== */
+  const nat = (dir && dir.at) || work.at || '';
+  if (dir && dir.kind === 'comment' && dir.comment) {
+    out.inbox += NX.store.inboxAdd(state, {
+      id: 'ntf-dir-cmt-' + date, cat: 'director', ts: nat, from: 'السيد حازم — مدير آلي',
+      title: 'تعليق من حازم على مهمة',
+      body: String(dir.comment.text || '').slice(0, 300),
+      link: { screen: 'tasks', id: dir.comment.taskId }
+    });
+  }
+  if (dir && dir.kind === 'problem' && dir.problem) {
+    out.inbox += NX.store.inboxAdd(state, {
+      id: 'ntf-dir-prb-' + date, cat: 'problem', ts: nat, from: 'السيد حازم — مدير آلي',
+      title: 'حازم فتح مشكلة: ' + String(dir.problem.title || ''),
+      body: String(dir.problem.cause || '').slice(0, 300),
+      link: { screen: 'problems', id: 'PRB-DIR-' + date }
+    });
+  }
+  if (dir && dir.kind === 'summary' && dir.summary) {
+    out.inbox += NX.store.inboxAdd(state, {
+      id: 'ntf-dir-sum-' + date, cat: 'report', ts: nat, from: 'السيد حازم — مدير آلي',
+      title: 'ملخص المدير: ' + (dir.summary.done || 0) + ' منجز · ' + (dir.summary.open || 0) + ' مفتوح · ' + (dir.summary.overdue || 0) + ' متأخر',
+      body: String(dir.summary.text || '').slice(0, 300),
+      link: { screen: 'dashboard' }
+    });
+  }
+  if (dir && dir.kind === 'nomination' && dir.nomination) {
+    const nomXp = NX.store.realXp(state, dir.nomination.employeeId);
+    out.inbox += NX.store.inboxAdd(state, {
+      id: 'ntf-dir-nom-' + date, cat: 'approval', ts: nat, from: 'السيد حازم — مدير آلي',
+      title: nomXp > 0
+        ? 'ترشيح ترقية: ' + String(dir.nomination.employeeName || '')
+        : 'ترشيح لم يُعرض: ' + String(dir.nomination.employeeName || '') + ' (لا خبرة موثّقة)',
+      body: String(dir.nomination.reason || '').slice(0, 300) + (nomXp > 0 ? ' · خبرة موثّقة: ' + nomXp + ' XP' : ''),
+      link: { screen: 'approvals' }
+    });
+  }
+
   return out;
 };
 
@@ -1670,7 +1744,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.12';
+NX.store.VERSION = '1.10.13';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {
