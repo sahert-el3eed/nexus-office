@@ -283,6 +283,17 @@ NX.register('tasks', {
       '<button class="btn" data-act="clearTaskFilters">مسح الفلاتر</button>' +
       '</div></div>';
 
+    /* حالة قراءة عمل الموظفين الآلي: لا نُخفي فشلًا، ولا نُوهم أن الشركة الثانية لها موظفون آليون */
+    const aiState = NX.store.aiWork || { status: 'idle' };
+    if (aiState.status === 'failed') {
+      html += '<div class="ai-fail"><strong>تعذّر تحميل عمل الموظفين الآلي</strong><span>السبب: ' + NX.esc(String(aiState.error || 'خطأ قراءة')) +
+        '</span><span class="ai-fail-note">ستُعاد المحاولة تلقائيًا. لا تُعرض نتائج ناقصة كأنها كاملة.</span></div>';
+    }
+    if (NX.aiScope && NX.aiScope() === 'none' && aiState.status === 'ok' && !aiState.scanned) {
+      html += '<div class="ai-note">الموظفون الآليون لا يعملون على هذه الشركة — لا يوجد عمل آلي مسجّل لها.</div>';
+    } else if (NX.aiScope && NX.aiScope() === 'only') {
+      html += '<div class="ai-note">الموظفون الآليون (أم خالد وبولتكس) يعملون على شركة المالك فقط، لا على كل الشركات.</div>';
+    }
     const aiFail = (NX.state.problems || []).filter(function (p) { return p.source === 'ai_employee' && p.status === 'open'; })[0];
     if (aiFail) {
       html += '<div class="ai-fail"><strong>' + NX.esc(aiFail.title) + '</strong><span>' + NX.esc(String(aiFail.cause || '').slice(0, 160)) + '</span>' +

@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.1
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.2
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
    ضمانات هذه الطبقة (1.10.0 — سلامة البيانات):
@@ -1148,11 +1148,39 @@ NX.store.reconcile = function (local, cloud) {
    ============================================================ */
 NX.store.aiWorkTaskId = function (date, empId) { return 'TSK-AI-' + date + '-' + empId; };
 
+NX.store.AI_PAGE = 10;
+NX.store.AI_MAX_PAGES = 40;
+NX.store._aiWatermarkKey = 'nexus.aiwork.watermark.v1';
+
+NX.store.aiWatermark = function (uid) {
+  try {
+    const all = JSON.parse(localStorage.getItem(NX.store._aiWatermarkKey) || '{}');
+    return all[uid] || '';
+  } catch (e) { return ''; }
+};
+NX.store.setAiWatermark = function (uid, date) {
+  if (!uid || !date) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(NX.store._aiWatermarkKey) || '{}');
+    if (!all[uid] || String(date) < String(all[uid])) all[uid] = date;
+    localStorage.setItem(NX.store._aiWatermarkKey, JSON.stringify(all));
+  } catch (e) { /* التخزين المحلي ليس حرجًا */ }
+};
+
+/* حالة القراءة معروضة في الواجهة: لا نُخفي فشلًا أبدًا */
+NX.store.aiWork = { status: 'idle', added: 0, updated: 0, scanned: 0, error: null, at: null };
+
+/* تحويل مستند عمل واحد. يعيد {added, updated, held}:
+   - added: مهمة جديدة
+   - updated: نسخة أحدث لنفس اليوم حلت محل السابقة (نفس المعرّف، لا نسخة ثانية)
+   - held: مهمة معتمدة لم تُستبدل، وسُجّل ذلك في سجلها
+*/
 NX.store.materializeAiWork = function (state, work) {
-  if (!state || !work) return 0;
+  const out = { added: 0, updated: 0, held: 0 };
+  if (!state || !work) return out;
   const date = String(work.date || '').trim();
-  if (!date) return 0;
-  let added = 0;
+  if (!date) return out;
+  const runId = String(work.runId || date);
   state.tasks = state.tasks || [];
   state.problems = state.problems || [];
 
@@ -1175,30 +1203,69 @@ NX.store.materializeAiWork = function (state, work) {
           : 'راجع سجل تشغيل GitHub Actions لهذا اليوم لرمز الخطأ الكامل.',
         description: 'تشغيل ' + date + ' توقف عند ' + (work.stage === 'quality' ? 'مراجعة الجودة' : 'مرحلة الأفكار') + '.',
         source: 'ai_employee',
-        aiRunId: date
+        aiRunId: runId
       });
-      added++;
+      out.added++;
     }
-    return added;
+    return out;
   }
 
   (work.entries || []).forEach(function (e) {
     const empId = String(e.employeeId || '').trim();
     if (!empId) return;
     const id = NX.store.aiWorkTaskId(date, empId);
-    const exists = state.tasks.some(function (t) {
-      return t.id === id || (t.source === 'ai_employee' && t.aiRunId === date && t.assigneeId === empId);
-    });
-    if (exists) return;
     const at = e.at || work.at || '';
     const model = e.model || work.model || '';
     const name = e.employeeName || '';
     const isReview = e.role === 'review';
+    const text = String(e.text || '');
+    const title = e.topic || ((isReview ? 'مراجعة جودة' : 'مخرج') + ' — ' + name);
+    const desc = 'مخرج آلي: كتبه ' + name + ' بنموذج ' + model + (e.atText ? ' في ' + e.atText : '') + '. '
+      + 'النص الكامل في تبويب التعليقات داخل المهمة. لم يُحرَّر بشريًا.';
+
+    const existing = state.tasks.filter(function (t) { return t.id === id; })[0];
+    if (existing) {
+      const sameRun = String(existing.aiRunId || '') === runId;
+      const sameText = String(((existing.comments || [])[0] || {}).text || '') === text;
+      if (sameRun && sameText) return;                       /* لا تغيير */
+      if (existing.status === 'completed') {                 /* عمل معتمد لا يُستبدل */
+        const noted = (existing.history || []).some(function (h) { return h && h.action === 'تشغيل أحدث لم يُطبَّق (المهمة معتمدة)'; });
+        if (!noted) {
+          existing.history = existing.history || [];
+          existing.history.push({ ts: at, by: 'النظام', action: 'تشغيل أحدث لم يُطبَّق (المهمة معتمدة)',
+            note: 'تشغيل ' + runId + ' لم يستبدل مخرجًا اعتمده المالك. النسخة الجديدة محفوظة في مستند العمل.' });
+          out.held++;
+        }
+        return;
+      }
+      /* استبدال في المكان: مهمة واحدة لكل يوم وموظف، وأحدث تشغيل هو المعروض */
+      existing.title = title;
+      existing.description = desc;
+      existing.aiModel = model;
+      existing.aiRunId = runId;
+      existing.createdAt = existing.createdAt || at;
+      existing.deliverables = [{
+        id: 'dlv-ai-' + date + '-' + empId,
+        name: (isReview ? 'مراجعة — نموذج ' : 'مخرج — نموذج ') + model,
+        url: '',
+        note: 'النص الكامل في التعليق داخل المهمة. الطول: ' + text.length + ' حرفًا.',
+        ts: at, byName: name
+      }];
+      existing.comments = [{ id: 'cmt-ai-' + date + '-' + empId, byName: name, text: text, ts: at }];
+      existing.evidence = [{
+        id: 'ev-ai-' + date + '-' + empId,
+        text: 'نصّ من نموذج ' + model + ' عبر Gemini API (طلب واحد). لم يمرّ على مصدر خارجي ولم يُحرَّر بشريًا.',
+        link: '', ts: at, byName: name
+      }];
+      existing.history = (existing.history || []).concat([{ ts: at, by: name, action: 'استُبدل المخرج بتشغيل أحدث', note: 'تشغيل ' + runId }]);
+      out.updated++;
+      return;
+    }
+
     state.tasks.push({
       id: id,
-      title: e.topic || ((isReview ? 'مراجعة جودة' : 'مخرج') + ' — ' + name),
-      description: 'مخرج آلي: كتبه ' + name + ' بنموذج ' + model + (e.atText ? ' في ' + e.atText : '') + '. '
-        + 'النص الكامل في تبويب التعليقات داخل المهمة. لم يُحرَّر بشريًا.',
+      title: title,
+      description: desc,
       assigneeId: empId,
       createdBy: 'ai-employee',
       createdByName: name,
@@ -1215,10 +1282,10 @@ NX.store.materializeAiWork = function (state, work) {
         id: 'dlv-ai-' + date + '-' + empId,
         name: (isReview ? 'مراجعة — نموذج ' : 'مخرج — نموذج ') + model,
         url: '',
-        note: 'النص الكامل في التعليق داخل المهمة. الطول: ' + String(e.text || '').length + ' حرفًا.',
+        note: 'النص الكامل في التعليق داخل المهمة. الطول: ' + text.length + ' حرفًا.',
         ts: at, byName: name
       }],
-      comments: [{ id: 'cmt-ai-' + date + '-' + empId, byName: name, text: String(e.text || ''), ts: at }],
+      comments: [{ id: 'cmt-ai-' + date + '-' + empId, byName: name, text: text, ts: at }],
       evidence: [{
         id: 'ev-ai-' + date + '-' + empId,
         text: 'نصّ من نموذج ' + model + ' عبر Gemini API (طلب واحد). لم يمرّ على مصدر خارجي ولم يُحرَّر بشريًا.',
@@ -1228,32 +1295,122 @@ NX.store.materializeAiWork = function (state, work) {
       history: [{ ts: at, by: name, action: 'سلّمت المخرج', note: 'نموذج ' + model }],
       source: 'ai_employee',
       aiModel: model,
-      aiRunId: date,
+      aiRunId: runId,
+      aiDate: date,
       aiRole: e.role || 'ideas',
       reviewOf: isReview ? NX.store.aiWorkTaskId(date, String(work.entries[0] && work.entries[0].employeeId || '')) : ''
     });
-    added++;
+    out.added++;
   });
-  return added;
+  return out;
 };
 
-NX.store.syncAiWork = function (uid) {
+/* قراءة كل مستندات العمل غير المعالجة، على صفحات، مع علامة مائية دائمة.
+   لا نُسقط مستندًا قديمًا لأن الشركة لم تُفتح أيامًا، ولا نُخفي فشل القراءة. */
+NX.store.syncAiWork = function (uid, opts) {
+  const o = opts || {};
   const db = NX.cloud && NX.cloud.db;
-  if (!db || !NX.state || !uid) return Promise.resolve(0);
+  NX.store.aiWork = NX.store.aiWork || {};
+  if (!db || !NX.state || !uid) {
+    NX.store.aiWork = { status: 'skipped', added: 0, updated: 0, scanned: 0, error: null, at: NX.now() };
+    return Promise.resolve(NX.store.aiWork);
+  }
   const col = db.collection('reports').doc(uid).collection('employeeWork');
-  const read = col.orderBy('date', 'desc').limit(3).get
-    ? col.orderBy('date', 'desc').limit(3).get()
-    : col.get();
-  return read.then(function (snap) {
-    let n = 0;
-    (snap.docs || []).forEach(function (d) {
-      let data = null;
-      try { data = typeof d.data === 'function' ? d.data() : d; } catch (e) { data = null; }
-      n += NX.store.materializeAiWork(NX.state, data);
+  const watermark = o.full ? '' : NX.store.aiWatermark(uid);
+  const total = { added: 0, updated: 0, held: 0, scanned: 0, pages: 0 };
+  let newest = '';
+
+  const page = function (cursor) {
+    let q = col;
+    if (q.orderBy) {
+      q = q.orderBy('date', 'desc').limit(NX.store.AI_PAGE);
+      if (cursor && q.startAfter) q = q.startAfter(cursor);
+    }
+    if (!q.get) return Promise.reject(Object.assign(new Error('ai-work-query-unsupported'), { code: 'unsupported' }));
+    return q.get();
+  };
+
+  const step = function (cursor) {
+    return page(cursor).then(function (snap) {
+      const docs = (snap && snap.docs) || [];
+      if (!docs.length) return total;
+      let oldest = '';
+      docs.forEach(function (d) {
+        let data = null;
+        try { data = typeof d.data === 'function' ? d.data() : d; } catch (e) { data = null; }
+        if (!data) return;
+        const date = String(data.date || '');
+        if (date && (!oldest || date < oldest)) oldest = date;
+        if (date && (!newest || date > newest)) newest = date;
+        total.scanned++;
+        const r = NX.store.materializeAiWork(NX.state, data);
+        total.added += r.added; total.updated += r.updated; total.held += r.held;
+      });
+      total.pages++;
+      const done = docs.length < NX.store.AI_PAGE || total.pages >= NX.store.AI_MAX_PAGES;
+      if (done) return total;
+      if (watermark && oldest && oldest < watermark) return total;  /* وصلنا إلى ما عالجناه سابقًا */
+      return step(docs[docs.length - 1]);
     });
-    if (n && NX.store.trace) NX.store.trace('ai-work', { added: n });
-    return n;
-  }).catch(function () { return 0; });
+  };
+
+  return step(null).then(function (res) {
+    if (newest) NX.store.setAiWatermark(uid, newest);
+    NX.store.aiWork = { status: 'ok', added: res.added, updated: res.updated, held: res.held,
+      scanned: res.scanned, pages: res.pages, error: null, at: NX.now() };
+    if ((res.added || res.updated) && NX.store.trace) NX.store.trace('ai-work', { added: res.added, updated: res.updated });
+    return NX.store.aiWork;
+  }).catch(function (err) {
+    /* لا نُخفي الخطأ: حالة ظاهرة في الواجهة، وإعادة محاولة محدودة */
+    const tries = (NX.store.aiWork && NX.store.aiWork.tries) || 0;
+    NX.store.aiWork = { status: 'failed', added: total.added, updated: total.updated, scanned: total.scanned,
+      error: (err && (err.code || err.message)) || 'read-failed', at: NX.now(), tries: tries + 1 };
+    if (NX.toast) NX.toast('تعذّر تحميل عمل الموظفين الآلي — سيُعاد تلقائيًا', 'warn');
+    if (tries < 3 && NX.store.scheduleAiWorkRetry) NX.store.scheduleAiWorkRetry(uid);
+    return NX.store.aiWork;
+  });
+};
+
+/* إعادة المحاولة بتراجع، ثم تحديث دوري أثناء الجلسة المفتوحة */
+NX.store.scheduleAiWorkRetry = function (uid, delayMs) {
+  clearTimeout(NX.store._aiRetryTimer);
+  const wait = delayMs || Math.min(60000, 8000 * Math.pow(2, (NX.store.aiWork && NX.store.aiWork.tries) || 1));
+  NX.store._aiRetryTimer = setTimeout(function () {
+    if (!NX.store.uid) return;
+    NX.store.syncAiWork(uid).then(function (r) {
+      if (r && r.status === 'ok') NX.store.afterAiWork(r);
+    });
+  }, wait);
+};
+
+NX.store.afterAiWork = function (res) {
+  if (!res || (!res.added && !res.updated)) return;
+  if (NX.save) NX.save();
+  if (NX.recalcAll) NX.recalcAll();
+  if (NX.ui && NX.ui.screen && NX.go) NX.go(NX.ui.screen);
+};
+
+/* تحديث أثناء الجلسة المفتوحة: كل 5 دقائق وعند العودة إلى التبويب */
+NX.store.startAiWorkWatch = function (uid) {
+  if (!uid) return;
+  if (NX.store._aiWatchUid === uid) return;
+  NX.store._aiWatchUid = uid;
+  clearInterval(NX.store._aiInterval);
+  NX.store._aiInterval = setInterval(function () {
+    if (!NX.store.uid || document.hidden) return;
+    NX.store.syncAiWork(NX.store.uid).then(function (r) {
+      if (r && r.status === 'ok') NX.store.afterAiWork(r);
+    });
+  }, 5 * 60 * 1000);
+  if (!NX.store._aiVisBound) {
+    NX.store._aiVisBound = true;
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || !NX.store.uid) return;
+      NX.store.syncAiWork(NX.store.uid).then(function (r) {
+        if (r && r.status === 'ok') NX.store.afterAiWork(r);
+      });
+    });
+  }
 };
 
 /* ---------- أحداث السحابة ---------- */
@@ -1267,7 +1424,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.1';
+NX.store.VERSION = '1.10.2';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {

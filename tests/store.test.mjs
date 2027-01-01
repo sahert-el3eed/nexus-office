@@ -178,7 +178,7 @@ function makeStorage(seed = {}) {
 }
 
 /* ---------- تحميل store.js في بيئة معزولة ---------- */
-function makeSandbox(db, storage) {
+function makeSandbox(db, storage, doc) {
   const NX = {
     APP: { storageKey: 'nexus.state' },
     BUILD: 'test',
@@ -191,7 +191,7 @@ function makeSandbox(db, storage) {
     cloud: { db, updateBadge: () => {} },
     state: null
   };
-  const sandbox = { NX, localStorage: storage, window: {}, document: {}, console };
+  const sandbox = { NX, localStorage: storage, window: {}, document: doc || {}, console };
   const fn = new Function('NX', 'localStorage', 'window', 'document', 'console', STORE_SRC + '\n; return NX;');
   fn(sandbox.NX, sandbox.localStorage, sandbox.window, sandbox.document, console);
   NX.__flushAll = async () => {
@@ -1035,8 +1035,8 @@ async function test31() {
     ]
   };
   const s1 = { tasks: [], problems: [] };
-  const n1 = NX.store.materializeAiWork(s1, work);
-  const n2 = NX.store.materializeAiWork(s1, work);
+  const n1 = NX.store.materializeAiWork(s1, work).added;
+  const n2 = NX.store.materializeAiWork(s1, work).added;
   const t0 = s1.tasks[0];
   check('31. مستند العمل يُحوَّل إلى مهمتين حقيقيتين مرة واحدة فقط',
     n1 === 2 && n2 === 0 && s1.tasks.length === 2 &&
@@ -1049,8 +1049,8 @@ async function test31() {
 
   const s2 = { tasks: [], problems: [] };
   const fail = { date: '2026-12-31', at: at, ok: false, quota: true, stage: 'ideas', error: 'تجاوز حد الطلبات', employeeId: 'EMP-01' };
-  const f1 = NX.store.materializeAiWork(s2, fail);
-  const f2 = NX.store.materializeAiWork(s2, fail);
+  const f1 = NX.store.materializeAiWork(s2, fail).added;
+  const f2 = NX.store.materializeAiWork(s2, fail).added;
   check('31ب. نفاد الحد يُسجَّل مشكلة صريحة مرة واحدة ولا يُنشئ أي مهمة',
     f1 === 1 && f2 === 0 && s2.problems.length === 1 && s2.tasks.length === 0 &&
     /الحد المجاني/.test(s2.problems[0].title) && /تجاوز حد الطلبات/.test(s2.problems[0].cause),
@@ -1071,12 +1071,140 @@ async function test31() {
 
   const C = boot(db, UID, meta, makeStorage(), { tasks: db.all('tasks').map(clone) });
   C.store._synced.cols.tasks = db.all('tasks').map(clone);
-  const n3 = C.store.materializeAiWork(C.state, work);
+  const n3 = C.store.materializeAiWork(C.state, work).added;
   check('31د. فتح التطبيق مرة أخرى لا يُنشئ نسخة ثانية', n3 === 0 && C.state.tasks.length === 2, 'added=' + n3 + ' tasks=' + C.state.tasks.length);
 }
 
+/* ============================================================
+   32) استيعاب عمل الموظفين الآلي: لا يُسقط قديمًا، ولا يكرر،
+   ولا يُخفي فشل القراءة، ويحترم العمل المعتمد.
+   ============================================================ */
+function aiFakeDb(docs, opts) {
+  const o = opts || {};
+  return {
+    collection: function () {
+      return { doc: function () { return { collection: function () {
+        let after = null, lim = 10;
+        const q = {
+          orderBy: function () { return q; },
+          limit: function (n) { lim = n; return q; },
+          startAfter: function (d) { after = d && d.__date; return q; },
+          get: function () {
+            if (o.fail) return Promise.reject(Object.assign(new Error('permission-denied'), { code: 'permission-denied' }));
+            let list = docs.slice().sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+            if (after) { const i = list.findIndex(function (d) { return d.date === after; }); list = list.slice(i + 1); }
+            o.calls = (o.calls || 0) + 1;
+            return Promise.resolve({ docs: list.slice(0, lim).map(function (d) { return { data: function () { return clone(d); }, __date: d.date }; }) });
+          }
+        };
+        return q;
+      } }; } };
+    }
+  };
+}
+
+function aiWorkDoc(date, empId, text, runId) {
+  return {
+    date: date, runId: runId || ('ai-' + date), at: date + 'T07:00:00.000Z', source: 'ai_employee', ok: true, model: 'gemini-x',
+    entries: [{ employeeId: empId, employeeName: empId === 'EMP-01' ? 'أم خالد' : 'بولتكس', role: 'ideas',
+      topic: 'مخرج ' + date, model: 'gemini-x', text: text || ('نص ' + date), at: date + 'T07:00:00.000Z', atText: date }]
+  };
+}
+
+async function test32() {
+  const mem = {};
+  const prevLS = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); }, removeItem: (k) => { delete mem[k]; } };
+  try {
+    const NX = makeSandbox(makeDb(), makeStorage());
+    const UID = 'uid-32';
+
+    /* (أ) فجوة أربعة أيام: خمسة مستندات، الصفحة 10، لا شيء يُسقط */
+    const docs = [aiWorkDoc('2027-01-01', 'EMP-01'), aiWorkDoc('2026-12-31', 'EMP-01'),
+      aiWorkDoc('2026-12-30', 'EMP-01'), aiWorkDoc('2026-12-29', 'EMP-01'), aiWorkDoc('2026-12-28', 'EMP-01')];
+    NX.state = { tasks: [], problems: [] };
+    NX.store.uid = UID;
+    NX.cloud.db = aiFakeDb(docs);
+    let r = await NX.store.syncAiWork(UID);
+    check('32أ. فجوة أيام: كل المستندات القديمة تُستوعب لا آخر ثلاثة فقط',
+      r.status === 'ok' && r.added === 5 && NX.state.tasks.length === 5,
+      'status=' + r.status + ' added=' + r.added + ' tasks=' + NX.state.tasks.length);
+
+    /* (ب) العلامة المائية تمنع إعادة المسح الكامل */
+    const callsBefore = NX.store.aiWork.pages;
+    const docs2 = docs.concat([aiWorkDoc('2027-01-02', 'EMP-01')]);
+    NX.cloud.db = aiFakeDb(docs2);
+    r = await NX.store.syncAiWork(UID);
+    check('32ب. إعادة القراءة تُكمل الجديد فقط وتقف عند العلامة المائية',
+      r.status === 'ok' && r.added === 1 && r.pages <= 2,
+      'added=' + r.added + ' pages=' + r.pages);
+
+    /* (ج) فشل القراءة لا يُبتلع */
+    NX.cloud.db = aiFakeDb(docs2, { fail: true });
+    r = await NX.store.syncAiWork(UID);
+    check('32ج. فشل قراءة Firestore يظهر كحالة فاشلة لا كصفر صامت',
+      r.status === 'failed' && /permission-denied/.test(String(r.error)) && r.tries >= 1,
+      'status=' + r.status + ' error=' + r.error + ' tries=' + r.tries);
+
+    /* (د) إعادة تشغيل نفس اليوم: تُحدَّث المهمة نفسها لا نسخة ثانية */
+    const NX2 = makeSandbox(makeDb(), makeStorage());
+    NX2.state = { tasks: [], problems: [] };
+    NX2.store.uid = 'uid-32b';
+    NX2.cloud.db = aiFakeDb([aiWorkDoc('2027-01-01', 'EMP-01', 'نسخة أولى', 'ai-run-1')]);
+    await NX2.store.syncAiWork('uid-32b');
+    const first = NX2.state.tasks[0];
+    NX2.cloud.db = aiFakeDb([aiWorkDoc('2027-01-01', 'EMP-01', 'نسخة ثانية', 'ai-run-2')]);
+    r = await NX2.store.syncAiWork('uid-32b');
+    check('32د. إعادة التشغيل تُحدّث نفس المهمة (لا نسختان ولا تقرير مختلف عن المهمة)',
+      NX2.state.tasks.length === 1 && first.comments[0].text === 'نسخة ثانية' &&
+      first.aiRunId === 'ai-run-2' && r.updated === 1 && /استُبدل/.test(first.history.map((h) => h.action).join('|')),
+      'tasks=' + NX2.state.tasks.length + ' run=' + first.aiRunId + ' updated=' + r.updated);
+
+    /* (هـ) عمل معتمد لا يُستبدل */
+    first.status = 'completed';
+    first.reviews = [{ decision: 'approved', byId: 'owner', byName: 'إياد' }];
+    NX2.cloud.db = aiFakeDb([aiWorkDoc('2027-01-01', 'EMP-01', 'نسخة ثالثة', 'ai-run-3')]);
+    r = await NX2.store.syncAiWork('uid-32b');
+    check('32هـ. المهمة المعتمدة محمية: لا يُستبدل نصّها ويُسجَّل ذلك',
+      first.comments[0].text === 'نسخة ثانية' && r.held === 1 &&
+      first.history.some((h) => /معتمدة/.test(h.action)),
+      'text=' + String(first.comments[0].text).slice(0, 20) + ' held=' + r.held);
+  } finally {
+    if (prevLS === undefined) delete globalThis.localStorage; else globalThis.localStorage = prevLS;
+  }
+}
+
+/* ============================================================
+   33) جلسة مفتوحة: مراقب دوري يستوعب العمل الجديد بلا إعادة تحميل
+   ============================================================ */
+async function test33() {
+  const listeners = {};
+  const doc = { hidden: false, addEventListener: (k, fn) => { listeners[k] = fn; } };
+  {
+    const NX = makeSandbox(makeDb(), makeStorage(), doc);
+    NX.state = { tasks: [], problems: [] };
+    NX.store.uid = 'uid-33';
+    NX.cloud.db = aiFakeDb([aiWorkDoc('2027-01-01', 'EMP-01', 'أول', 'ai-run-1')]);
+    await NX.store.syncAiWork('uid-33');
+    NX.store.startAiWorkWatch('uid-33');
+    const watchOn = !!NX.store._aiInterval && typeof listeners.visibilitychange === 'function';
+
+    /* عمل جديد يصل أثناء الجلسة: نفس ما يفعله المراقب عند العودة إلى التبويب */
+    NX.cloud.db = aiFakeDb([aiWorkDoc('2027-01-01', 'EMP-01', 'أول', 'ai-run-1'),
+      aiWorkDoc('2027-01-02', 'EMP-01', 'ثانٍ', 'ai-run-2')]);
+    let saved = 0;
+    NX.save = function () { saved++; };
+    listeners.visibilitychange();
+    await new Promise((r) => setTimeout(r, 50));
+    clearInterval(NX.store._aiInterval);
+    check('33. الجلسة المفتوحة تلتقط العمل الجديد (مراقب دوري + عودة التبويب) وتكتبه',
+      watchOn && NX.state.tasks.length === 2 && saved >= 1,
+      'watch=' + watchOn + ' tasks=' + NX.state.tasks.length + ' saves=' + saved);
+  }
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();

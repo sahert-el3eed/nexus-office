@@ -132,6 +132,13 @@ NX.load = function () {
   }
 };
 
+/* الشركة الوحيدة التي يعمل عليها الموظفون الآليون حاليًا */
+NX.AI_WORKFORCE_UID = 'p9eAV4VlLFQWJcQp8hiy9TfaZ3g1';
+NX.aiScope = function () {
+  const uid = (NX.store && NX.store.uid) || (NX.state && NX.state.owner && NX.state.owner.uid) || '';
+  return uid === NX.AI_WORKFORCE_UID ? 'only' : 'none';
+};
+
 NX.migrate = function (s) {
   const b = NX.blankState();
   Object.keys(b).forEach(function (k) { if (s[k] === undefined) s[k] = b[k]; });

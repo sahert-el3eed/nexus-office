@@ -158,7 +158,11 @@ NX.showAuth = function (mode, err) {
           NX.store._snap = NX.store.snapshot(assembled);
           NX.state.owner.uid = uid;
           NX.state.owner.lastLogin = NX.now();
-          return NX.store.syncAiWork(uid).then(function () { NX.save(); return null; });
+          return NX.store.syncAiWork(uid).then(function () {
+            NX.store.startAiWorkWatch(uid);
+            NX.save();
+            return null;
+          });
         }
         /* لا توجد شركة في السحابة لهذا الحساب: تهيئة واحدة فقط عبر البروتوكول */
         const hasLocal = NX.state && NX.state.owner && NX.state.owner.name && !NX.state.owner.uid;
@@ -472,12 +476,13 @@ document.addEventListener('DOMContentLoaded', function () {
         NX.state.owner.lastLogin = NX.now();
         /* عمل الموظفين الآلي: يُقرأ من reports ويُصبح مهمة حقيقية بصلاحيات المالك،
            ثم تُكتب في مسار الالتزام المعتاد. المعرّف ثابت فلا تتكرر المهمة. */
-        return NX.store.syncAiWork(user.uid).then(function (added) {
+        return NX.store.syncAiWork(user.uid).then(function (res) {
+          NX.store.startAiWorkWatch(user.uid);
           NX.save();
           NX.recalcAll();
           NX.store.watch(NX.storeRemoteChange);
           NX.startApp();
-          if (added && NX.ui && NX.ui.screen) NX.go(NX.ui.screen);
+          if (res && (res.added || res.updated) && NX.ui && NX.ui.screen) NX.go(NX.ui.screen);
         });
       } else {
         /* لا شركة في السحابة: نفس بروتوكول التهيئة، بلا أي كتابة قبل الاستئجار.
@@ -490,6 +495,7 @@ document.addEventListener('DOMContentLoaded', function () {
         return NX.store.ensureCompany(user.uid, NX.state).then(function (assembled) {
           NX.state = NX.migrate(assembled || NX.state);
           NX.store._snap = NX.store.snapshot(NX.state);
+          NX.store.startAiWorkWatch(user.uid);
           NX.recalcAll();
           NX.store.watch(NX.storeRemoteChange);
           NX.startApp();
