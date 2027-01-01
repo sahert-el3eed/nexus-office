@@ -289,6 +289,10 @@ NX.recalcLevel = function (empId) {
 };
 
 NX.recalcAll = function () {
+  /* جدول المستويات خمسون دائمًا: أي حالة قديمة من السحابة تُصحَّح هنا مرة واحدة */
+  if (!NX.state.settings.levels || NX.state.settings.levels.length < 50) {
+    NX.state.settings.levels = JSON.parse(JSON.stringify(NX.DEFAULT_LEVELS));
+  }
   NX.state.employees.forEach(function (e) { NX.recalcLevel(e.id); });
   NX.state.director.xp = NX.empXp(NX.state.director.id);
   NX.state.director.level = NX.levelInfo(NX.state.director.xp).level;
