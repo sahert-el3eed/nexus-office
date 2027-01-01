@@ -11,22 +11,25 @@ NX.register('reports', {
       '<div class="sub">تقرير كل 24 ساعة من السجلات الفعلية — لا نشاط غير موثّق</div></div>' +
       '<div class="spacer"></div><button class="btn primary" data-act="genReport">إنشاء تقرير الآن</button></div>';
 
-    html += '<div class="note warn mb"><strong>التسليم المجدول غير مفعّل في هذه المرحلة.</strong> ' +
-      'الموعد المطلوب في المواصفات هو 12:00 ظهرًا بتوقيت القاهرة عبر البريد، ولا يوجد اتصال بريد أو خدمة جدولة في هذا التطبيق. ' +
-      'التقرير يُبنى الآن داخل التطبيق من السجلات، ويُسلَّم لك هنا فقط.</div>';
+    const rep = NX.store.dailyReport || { status: 'idle' };
+    html += '<div class="note mb"><strong>التسليم بالبريد مفعّل.</strong> ' +
+      'التقرير اليومي يُبنى من السجلات في تشغيل GitHub Actions الساعة 12:00 بتوقيت القاهرة، ويُرسل إلى بريد الشركة من حساب الإرسال، ويُسجَّل وقت الإرسال الفعلي بعد وصوله. ' +
+      'الجدولة ليست وعدًا بالدقيقة: GitHub يتأخر عادة 30–40 دقيقة، ولا يُعرض وقت إرسال لم يحدث. ' +
+      (rep && rep.status === 'delivered' ? ('آخر إرسال مسجَّل: ' + NX.esc(rep.delivered || '') + '.') : 'لا يوجد إرسال مسجَّل بعد في هذا الجهاز.') + '</div>';
 
     if (!reps.length) {
       html += '<div class="card">' + NX.empty('لا تقارير بعد. اضغط «إنشاء تقرير الآن» ليُبنى تقرير من السجلات الحالية.', '▣') + '</div>';
       return html;
     }
-    html += '<div class="card pad0"><table class="tbl"><thead><tr><th>المعرف</th><th>العنوان</th><th>الفترة</th><th>أُنشئ</th><th>ملخص</th><th></th></tr></thead><tbody>' +
-      reps.map(function (r) {
-        return '<tr><td class="mono">' + NX.esc(r.id) + '</td><td><strong>' + NX.esc(r.title) + '</strong></td>' +
-          '<td class="small">' + NX.fmtDate(r.periodStart) + ' — ' + NX.fmtDate(r.periodEnd) + '</td>' +
-          '<td class="small">' + NX.fmtDateTime(r.ts) + '</td>' +
-          '<td class="small muted">' + NX.esc((r.summary || '').slice(0, 90)) + '</td>' +
-          '<td><button class="btn sm" data-act="openReport" data-id="' + NX.attr(r.id) + '">فتح</button></td></tr>';
-      }).join('') + '</tbody></table></div>';
+    html += '<div class="rep-list">' + reps.map(function (r) {
+      return '<button class="rep-row" data-act="openReport" data-id="' + NX.attr(r.id) + '" type="button">' +
+        '<div class="rr-top"><span class="mono rr-id">' + NX.esc(r.id) + '</span>' +
+        '<span class="rr-title">' + NX.esc(r.title) + '</span>' +
+        '<span class="rr-when">' + NX.fmtDateTime(r.ts) + '</span></div>' +
+        '<div class="rr-period">' + NX.fmtDate(r.periodStart) + ' — ' + NX.fmtDate(r.periodEnd) + '</div>' +
+        (r.summary ? '<div class="rr-sum">' + NX.esc(String(r.summary).slice(0, 140)) + '</div>' : '') +
+        '</button>';
+    }).join('') + '</div>';
     return html;
   }
 });

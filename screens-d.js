@@ -423,7 +423,7 @@ NX.act.meetingFollowUp = function (d) {
         const title = w.querySelector('#fuT').value.trim();
         const empId = w.querySelector('#fuEmp').value;
         if (!title || !empId) { NX.toast('العنوان والموظف مطلوبان', 'err'); return; }
-        const t = { id: NX.uid('TSK'), title: title, description: 'متابعة من اجتماع: ' + m.topic, assigneeId: empId, status: 'assigned', priority: 'medium', progress: 0, createdAt: NX.now(), comments: [], history: [], sourceMeeting: m.id };
+        const t = { id: NX.uid('TSK'), title: title, description: 'متابعة من اجتماع: ' + m.topic, assigneeId: empId, status: 'assigned', priority: 'normal', progress: 0, createdAt: NX.now(), comments: [], history: [], sourceMeeting: m.id };
         NX.state.tasks.unshift(t);
         NX.log('أنشأ مهمة متابعة من اجتماع', 'task', t.id, title);
         NX.save(); NX.closeModal(); NX.go('tasks'); NX.toast('أُنشئت المهمة', 'ok');

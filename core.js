@@ -333,14 +333,29 @@ NX.statusBadge = function (key) {
   const s = NX.TASK_STATUSES.filter(function (x) { return x.key === key; })[0];
   return '<span class="badge-i b-' + key + '">' + NX.esc(s ? s.label : key) + '</span>';
 };
+/* أي قيمة إنجليزية قديمة أو غريبة تُعرض بالعربية، ولا تظهر خامة في الواجهة */
+NX.ENUM_AR = {
+  low: 'منخفضة', normal: 'عادية', medium: 'متوسطة', high: 'عالية', critical: 'حرجة', urgent: 'عاجلة',
+  pending: 'بالانتظار', assigned: 'مُسندة', in_progress: 'قيد التنفيذ', under_review: 'تحت المراجعة',
+  blocked: 'متعطلة', completed: 'مكتملة', rejected: 'مرفوضة', canceled: 'ملغاة', cancelled: 'ملغاة',
+  open: 'مفتوحة', closed: 'مغلقة', resolved: 'محلولة', active: 'نشط', archived: 'مؤرشف',
+  draft: 'مسودة', approved: 'معتمدة', answered: 'أُجيب', queued: 'بانتظار التشغيل', failed: 'فشل', quota: 'خلصت الحصة',
+  manual: 'يدوي', simulation: 'محاكاة'
+};
+NX.enumLabel = function (key) {
+  if (key === null || key === undefined || key === '') return '—';
+  const k = String(key);
+  return NX.ENUM_AR[k] || k;
+};
+
 NX.priorityBadge = function (key) {
   const p = NX.PRIORITIES.filter(function (x) { return x.key === key; })[0];
-  return '<span class="badge-i b-' + key + '">' + NX.esc(p ? p.label : key) + '</span>';
+  return '<span class="badge-i b-' + NX.attr(key || 'normal') + '">' + NX.esc(p ? p.label : NX.enumLabel(key)) + '</span>';
 };
 NX.severityBadge = function (key) {
   const map = { low: 'b-low', medium: 'b-normal', high: 'b-high', critical: 'b-critical' };
   const p = NX.SEVERITIES.filter(function (x) { return x.key === key; })[0];
-  return '<span class="badge-i ' + (map[key] || 'b-normal') + '">' + NX.esc(p ? p.label : key) + '</span>';
+  return '<span class="badge-i ' + (map[key] || 'b-normal') + '">' + NX.esc(p ? p.label : NX.enumLabel(key)) + '</span>';
 };
 NX.avatar = function (person, cls) {
   if (!person) return '<div class="av ' + (cls || '') + '">?</div>';
