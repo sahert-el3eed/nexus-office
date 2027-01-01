@@ -47,6 +47,25 @@ NX.register('dashboard', {
       '<button class="btn" data-act="go" data-screen="reports">التقارير</button>' +
       '<button class="btn primary" data-act="newTask">+ مهمة جديدة</button></div>';
 
+    /* حالة التقرير: ثلاثة أوقات منفصلة، والجدولة ليست وقت الإرسال */
+    const rep = NX.store.dailyReport || { status: 'idle' };
+    if (rep.status && rep.status !== 'idle') {
+      const chip = rep.status === 'failed'
+        ? '<span class="rep-chip bad">تعذّرت القراءة</span>'
+        : rep.status === 'missing'
+          ? '<span class="rep-chip warn">لم يُنشأ بعد</span>'
+          : rep.delayed
+            ? '<span class="rep-chip warn">متأخر ' + rep.delayMin + ' دقيقة</span>'
+            : (rep.status === 'delivered' ? '<span class="rep-chip ok">أُرسل</span>' : '<span class="rep-chip">قيد التنفيذ</span>');
+      html += '<div class="rep-card"><div class="rep-head"><strong>التقرير اليومي</strong>' + chip + '</div>' +
+        '<div class="rep-times">' +
+        '<span><i>مجدول</i><b>' + NX.esc(rep.scheduled || '12:00') + '</b></span>' +
+        '<span><i>بدأ التنفيذ</i><b>' + NX.esc(rep.started || '—') + '</b></span>' +
+        '<span><i>أُرسل</i><b>' + NX.esc(rep.delivered || '—') + '</b></span>' +
+        '</div>' +
+        '<div class="rep-note">الجدولة ليست وعدًا بالوقت: GitHub يتأخر عادة 30–40 دقيقة. لا يُعرض وقت الإرسال إلا بعد وصوله فعلًا.</div>' +
+        '</div>';
+    }
     html += '<div class="grid g4">' +
       NX.kpi('الموظفون', c.employees, 'من دليل الشركة الرسمي') +
       NX.kpi('مهام نشطة', c.activeTasks, 'مُسندة · قيد التنفيذ · مراجعة · متعطلة', 'accent') +
@@ -294,6 +313,11 @@ NX.register('tasks', {
     } else if (NX.aiScope && NX.aiScope() === 'only') {
       html += '<div class="ai-note">الموظفون الآليون (أم خالد وبولتكس) يعملون على شركة المالك فقط، لا على كل الشركات.</div>';
     }
+    const priv = NX.store.aiPrivacy;
+    html += '<div class="ai-privacy">ما يُرسل إلى النموذج المجاني: عناوين المهام والمشاريع وحالتها فقط — بعد حجب الأسماء والبريد والهاتف والروابط والمفاتيح وكلمات السر. ' +
+      'المهام والمشاريع المعلَّمة سرّية أو لعميل تُرسل كملخص بلا تفاصيل.' +
+      (priv ? ' آخر تشغيل: حُجب ' + (priv.redactions || 0) + ' عنصرًا، ومُنع ' + (priv.withheld || 0) + ' تفصيلًا سرّيًا.' : '') +
+      '</div>';
     const aiFail = (NX.state.problems || []).filter(function (p) { return p.source === 'ai_employee' && p.status === 'open'; })[0];
     if (aiFail) {
       html += '<div class="ai-fail"><strong>' + NX.esc(aiFail.title) + '</strong><span>' + NX.esc(String(aiFail.cause || '').slice(0, 160)) + '</span>' +

@@ -173,23 +173,72 @@ function qualitySystemPrompt(emp) {
 }
 
 /* سياق الشركة: من المسجَّل فعلًا في التطبيق فقط */
+/* ---------- الحجب قبل الإرسال إلى نموذج مجاني ----------
+   شروط الطبقة المجانية تسمح باستخدام المدخلات ومراجعتها بشريًا،
+   فلا يخرج بريد ولا هاتف ولا رابط ولا مفتاح ولا اسم شخص ولا تفاصيل عميل سرّية. */
+const PRIVACY = { redactions: 0, withheld: 0 };
+
+function redactText(input) {
+  let t = String(input == null ? '' : input);
+  const before = t;
+  t = t.replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, '[بريد محجوب]');
+  t = t.replace(/(?:\+?\d[\d\s()\-]{7,}\d)/g, '[رقم محجوب]');
+  t = t.replace(/\b(?:AIza|sk-|ghp_|gho_|xoxb-|xoxp-)[A-Za-z0-9_\-]{8,}/g, '[مفتاح محجوب]');
+  t = t.replace(/(كلمة (?:السر|المرور)|password|passwd|secret|token)\s*[:=]\s*\S+/gi, '[سر محجوب]');
+  t = t.replace(/\bhttps?:\/\/[^\s|)]+/g, '[رابط محجوب]');
+  if (t !== before) PRIVACY.redactions++;
+  return t;
+}
+
+function isConfidential(item) {
+  return !!(item && (item.confidential === true || item.client === true ||
+    item.visibility === 'client' || item.secret === true || item.sensitivity === 'confidential'));
+}
+
+/* ملخص بلا تفاصيل: يكفي النموذج أن يعرف النوع والحالة، لا ماذا ولا لمن */
+function confidentialSummary(item, kind) {
+  PRIVACY.withheld++;
+  const type = kind === 'project' ? 'مشروع' : 'مهمة';
+  const status = item && item.status ? ' · الحالة: ' + redactText(item.status) : '';
+  return '[' + type + ' سرّي — التفاصيل محجوبة]' + status;
+}
+
+function safeTitle(item, kind) {
+  if (!item) return '';
+  if (isConfidential(item)) return confidentialSummary(item, kind);
+  return redactText(item.title || '');
+}
+
+function redactNames(text, names) {
+  let t = String(text || '');
+  (names || []).forEach(function (n) {
+    if (n && String(n).trim().length > 2) t = t.split(String(n).trim()).join('[اسم محجوب]');
+  });
+  return t;
+}
+
 function companyContext(state, empName) {
   const tasks = state.tasks || [];
   const projects = (state.projects || []).filter(function (p) { return p.status !== 'done' && p.status !== 'archived'; });
   const lines = [];
-  lines.push('اسم المالك: ' + ((state.meta && state.meta.owner && state.meta.owner.name) || 'إياد ياسر'));
+  const ownerName = (state.meta && state.meta.owner && state.meta.owner.name) || '';
+  lines.push('اسم المالك: ' + (ownerName ? '[اسم محجوب]' : 'المالك'));
   lines.push('المشاريع المسجّلة في التطبيق: ' + (projects.length
-    ? projects.slice(0, 8).map(function (p) { return p.title + (p.description ? ' (' + String(p.description).slice(0, 120) + ')' : ''); }).join(' | ')
+    ? projects.slice(0, 8).map(function (p) {
+      if (isConfidential(p)) return confidentialSummary(p, 'project');
+      const desc = p.description ? ' (' + redactText(String(p.description).slice(0, 120)) + ')' : '';
+      return redactText(p.title) + desc;
+    }).join(' | ')
     : 'لا مشاريع مسجّلة بعد'));
-  lines.push('المهام المفتوحة: ' + (tasks.filter(function (t) { return t.status !== 'completed' && t.status !== 'canceled'; }).length
-    ? tasks.filter(function (t) { return t.status !== 'completed' && t.status !== 'canceled'; }).slice(0, 8)
-      .map(function (t) { return t.title; }).join(' | ')
+  const openTasks = tasks.filter(function (t) { return t.status !== 'completed' && t.status !== 'canceled'; });
+  lines.push('المهام المفتوحة: ' + (openTasks.length
+    ? openTasks.slice(0, 8).map(function (t) { return safeTitle(t, 'task'); }).join(' | ')
     : 'لا مهام مفتوحة'));
   const mine = tasks.filter(function (t) { return t.assigneeId === IDEAS_EMP.id && t.deliverables && t.deliverables.length; });
   lines.push('مذكرات سابقة من ' + IDEAS_EMP.name + ': ' + (mine.length
-    ? mine.slice(-3).map(function (t) { return t.title; }).join(' | ')
+    ? mine.slice(-3).map(function (t) { return safeTitle(t, 'task'); }).join(' | ')
     : 'لا شيء بعد'));
-  return lines.join('\n');
+  return redactNames(lines.join('\n'), [ownerName]);
 }
 
 /* ---------- نداء النموذج ---------- */
@@ -363,9 +412,15 @@ function ideasUserPrompt(ctx, date, focusTask, otherOpen) {
   if (focusTask) {
     /* مهمة واحدة بعينها: عنوانها ووصفها من التطبيق كما هما، لا صياغة من عندنا. */
     lines.push('مهمة اليوم مكتوبة في التطبيق ومُسندة إليك:');
-    lines.push('عنوان المهمة: ' + String(focusTask.title));
-    if (focusTask.description) lines.push('وصف المهمة: ' + String(focusTask.description).slice(0, 400));
-    if (focusTask.expectedDeliverables) lines.push('المطلوب تسليمه: ' + String(focusTask.expectedDeliverables).slice(0, 200));
+    if (isConfidential(focusTask)) {
+      /* مهمة سرّية: لا يُرسل عنوانها ولا وصفها، فقط ملخص بلا تفاصيل */
+      lines.push(confidentialSummary(focusTask, 'task'));
+      lines.push('تفاصيل هذه المهمة محجوبة لأنها سرّية. اكتبي مخرجًا عامًا يصلح لنوعها دون ذكر أي تفاصيل داخلية.');
+    } else {
+      lines.push('عنوان المهمة: ' + redactText(String(focusTask.title)));
+      if (focusTask.description) lines.push('وصف المهمة: ' + redactText(String(focusTask.description).slice(0, 400)));
+      if (focusTask.expectedDeliverables) lines.push('المطلوب تسليمه: ' + redactText(String(focusTask.expectedDeliverables).slice(0, 200)));
+    }
     if (focusTask.deadline) lines.push('موعد التسليم: ' + String(focusTask.deadline));
     if (otherOpen > 0) lines.push('لديك ' + otherOpen + ' مهمة مفتوحة أخرى، لكن هذه مهمة اليوم؛ لا تخلطيها بها.');
     lines.push('اكتبي المخرج الذي تطلبته هذه المهمة نفسها، لا مذكرة عامة ولا مسحًا أسبوعيًا.');
@@ -474,6 +529,8 @@ async function main() {
   const workDoc = {
     date: date, runId: runId, at: nowIso, company: COMPANY, source: 'ai_employee', ok: true,
     model: ideas.model, reviewModel: review ? review.model : null,
+    privacy: { redactions: PRIVACY.redactions, withheld: PRIVACY.withheld,
+      note: 'حُجب قبل الإرسال: الأسماء والبريد والهاتف والروابط والمفاتيح وكلمات السر. المهام والمشاريع السرّية تُرسل كملخص بلا تفاصيل.' },
     entries: [{
       employeeId: IDEAS_EMP.id, employeeName: IDEAS_EMP.name, role: 'ideas',
       topic: ideasTitle, model: ideas.model, text: ideas.text, at: nowIso, atText: stamp(now)
@@ -662,4 +719,4 @@ if (process.env.NX_LIB_ONLY !== '1') {
   });
 }
 
-export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, qualitySystemPrompt, qualityUserPrompt, generate, companyContext, dayKey };
+export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, qualitySystemPrompt, qualityUserPrompt, generate, companyContext, dayKey, redactText, isConfidential, redactNames };

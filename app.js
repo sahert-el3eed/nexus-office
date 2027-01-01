@@ -158,7 +158,9 @@ NX.showAuth = function (mode, err) {
           NX.store._snap = NX.store.snapshot(assembled);
           NX.state.owner.uid = uid;
           NX.state.owner.lastLogin = NX.now();
-          return NX.store.syncAiWork(uid).then(function () {
+          return NX.store.readDailyReport(uid).catch(function () { return null; }).then(function () {
+            return NX.store.syncAiWork(uid);
+          }).then(function () {
             NX.store.startAiWorkWatch(uid);
             NX.save();
             return null;
@@ -476,7 +478,9 @@ document.addEventListener('DOMContentLoaded', function () {
         NX.state.owner.lastLogin = NX.now();
         /* عمل الموظفين الآلي: يُقرأ من reports ويُصبح مهمة حقيقية بصلاحيات المالك،
            ثم تُكتب في مسار الالتزام المعتاد. المعرّف ثابت فلا تتكرر المهمة. */
-        return NX.store.syncAiWork(user.uid).then(function (res) {
+        return NX.store.readDailyReport(user.uid).catch(function () { return null; }).then(function () {
+          return NX.store.syncAiWork(user.uid);
+        }).then(function (res) {
           NX.store.startAiWorkWatch(user.uid);
           NX.save();
           NX.recalcAll();

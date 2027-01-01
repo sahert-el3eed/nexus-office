@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.2
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.3
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
    ضمانات هذه الطبقة (1.10.0 — سلامة البيانات):
@@ -1169,6 +1169,7 @@ NX.store.setAiWatermark = function (uid, date) {
 
 /* حالة القراءة معروضة في الواجهة: لا نُخفي فشلًا أبدًا */
 NX.store.aiWork = { status: 'idle', added: 0, updated: 0, scanned: 0, error: null, at: null };
+NX.store.aiPrivacy = null;
 
 /* تحويل مستند عمل واحد. يعيد {added, updated, held}:
    - added: مهمة جديدة
@@ -1343,6 +1344,7 @@ NX.store.syncAiWork = function (uid, opts) {
         if (date && (!oldest || date < oldest)) oldest = date;
         if (date && (!newest || date > newest)) newest = date;
         total.scanned++;
+        if (data && data.privacy) NX.store.aiPrivacy = data.privacy;
         const r = NX.store.materializeAiWork(NX.state, data);
         total.added += r.added; total.updated += r.updated; total.held += r.held;
       });
@@ -1368,6 +1370,75 @@ NX.store.syncAiWork = function (uid, opts) {
     if (NX.toast) NX.toast('تعذّر تحميل عمل الموظفين الآلي — سيُعاد تلقائيًا', 'warn');
     if (tries < 3 && NX.store.scheduleAiWorkRetry) NX.store.scheduleAiWorkRetry(uid);
     return NX.store.aiWork;
+  });
+};
+
+/* ============================================================
+   حالة التقرير اليومي: المجدول والبدء والإرسال ثلاثة أوقات مختلفة.
+   الجدولة ليست وعدًا بالوقت — GitHub يتأخر عادة، والواجهة تقول ذلك.
+   ============================================================ */
+NX.store.REPORT_SCHEDULED_MIN = 12 * 60;   /* 12:00 القاهرة = 10:00 UTC */
+
+NX.store.cairoDay = function (d) {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' })
+      .format(d || new Date());
+  } catch (e) { return (d || new Date()).toISOString().slice(0, 10); }
+};
+
+NX.store.cairoHM = function (iso) {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (isNaN(t)) return '';
+  try {
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false })
+      .format(new Date(t));
+  } catch (e) { return ''; }
+};
+
+NX.store.dailyReport = { status: 'idle', date: null, scheduled: '', started: '', delivered: '', delayMin: null, error: null };
+
+NX.store.readDailyReport = function (uid, day) {
+  const db = NX.cloud && NX.cloud.db;
+  const date = day || NX.store.cairoDay();
+  if (!db || !uid) return Promise.resolve(NX.store.dailyReport);
+  const schedMin = NX.store.REPORT_SCHEDULED_MIN;
+  return db.collection('reports').doc(uid).collection('daily').doc(date).get().then(function (snap) {
+    const exists = snap && (snap.exists === undefined ? true : snap.exists);
+    const d = exists ? (typeof snap.data === 'function' ? snap.data() : snap) : null;
+    if (!d) {
+      NX.store.dailyReport = { status: 'missing', date: date, scheduled: '12:00', started: '', delivered: '',
+        delayMin: null, error: null, delivery: null };
+      return NX.store.dailyReport;
+    }
+    const startedIso = d.generatedAt || d.startedAt || d.at || null;
+    const deliveredIso = d.deliveredAt || null;
+    let delayMin = null;
+    if (startedIso) {
+      const t = Date.parse(startedIso);
+      if (!isNaN(t)) {
+        const cairo = new Date(t);
+        const hm = NX.store.cairoHM(startedIso).split(':');
+        const mins = (Number(hm[0]) || 0) * 60 + (Number(hm[1]) || 0);
+        if (hm.length === 2) delayMin = mins - schedMin;
+      }
+    }
+    NX.store.dailyReport = {
+      status: deliveredIso ? 'delivered' : (startedIso ? 'started' : 'missing'),
+      date: date,
+      scheduled: '12:00',
+      started: NX.store.cairoHM(startedIso),
+      delivered: NX.store.cairoHM(deliveredIso),
+      delayMin: delayMin,
+      delayed: delayMin !== null && delayMin > 10,
+      delivery: d.delivery || null,
+      error: null
+    };
+    return NX.store.dailyReport;
+  }).catch(function (err) {
+    NX.store.dailyReport = { status: 'failed', date: date, scheduled: '12:00', started: '', delivered: '',
+      delayMin: null, error: (err && (err.code || err.message)) || 'read-failed' };
+    return NX.store.dailyReport;
   });
 };
 
@@ -1424,7 +1495,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.2';
+NX.store.VERSION = '1.10.3';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {
