@@ -128,7 +128,10 @@ async function writeDoc(token, path, obj) {
 
 /* ---------- الموظفتان: تعليماتهما تُقرأ من data.js نفسه، لا نسخة ثانية ---------- */
 const IDEAS_EMP = { id: 'EMP-01', name: 'أم خالد' };
+/* بولتكس موظف قائم ويبقى في السجل وقابلًا للإسناد، لكنه لم يعد هو من يراجع المخرج اليومي. */
 const QUALITY_EMP = { id: 'EMP-11', name: 'بولتكس' };
+/* المدير هو من يراجع المخرج الآن — بدور المدير نفسه، ومراجعته تبقى مراجعة نموذج لا اعتمادًا. */
+const REVIEWER = { id: 'DIR-01', name: 'السيد حازم' };
 
 async function employeeBrief(id) {
   try {
@@ -162,12 +165,13 @@ function ideasSystemPrompt(emp) {
   ].filter(Boolean).join('\n\n');
 }
 
-function qualitySystemPrompt(emp) {
+function reviewSystemPrompt(emp) {
   return [
     'أنت ' + emp.name + (emp.position ? '، ' + emp.position : '') + ' في شركة NEXUS OFFICE.',
     emp.instructions,
     emp.responsibilities ? 'مسؤولياتك: ' + emp.responsibilities + '.' : '',
-    'تراجع مخرج موظفة أخرى قبل أن يصل إلى المدير. كن صريحًا: اعتمد فقط ما يستحق، واذكر الضعف بدقة.',
+    'تراجع مخرج موظفة قبل أن يصل إلى المالك. مراجعتك رأي نموذج آخر وليست اعتمادًا: الاعتماد قرار المالك وحده في التطبيق.',
+    'كن صريحًا: اعتمد فقط ما يستحق، واذكر الضعف بدقة.',
     RULES_AR
   ].filter(Boolean).join('\n\n');
 }
@@ -441,7 +445,7 @@ function ideasUserPrompt(ctx, date, focusTask, otherOpen) {
   return lines.join('\n');
 }
 
-function qualityUserPrompt(ctx, ideasTitle, ideasText, date) {
+function reviewUserPrompt(ctx, ideasTitle, ideasText, date) {
   return [
     'اليوم: ' + date + ' (توقيت القاهرة).',
     'سياق الشركة كما هو مسجَّل في التطبيق:',
@@ -452,14 +456,14 @@ function qualityUserPrompt(ctx, ideasTitle, ideasText, date) {
     ideasText,
     '--- نهاية المخرج ---',
     '',
-    'اكتبي مراجعة الجودة بهذا الشكل، بلا أي رموز ماركداون:',
+    'اكتب مراجعة الجودة بهذا الشكل، بلا أي رموز ماركداون:',
     'سطر أول: الحكم (اعتماد أو اعتماد مع تعديلات أو رفض) ثم الدرجة من 100.',
     'ثم: نقاط القوة (نقطتان على الأكثر).',
     'ثم: نقاط الضعف أو الأخطاء، كل نقطة في سطر مع سببها.',
     'ثم: ما يجب تعديله قبل العرض على المالك، مرتبًا بالأهمية.',
     'ثم سطر: هل المخرج يخالف قاعدة «لا اختراع أرقام أو مصادر»؟ نعم أو لا، مع الدليل من النص.',
-    'لا تعيدي كتابة المخرج، ولا تضيفي أفكارًا من عندك.',
-    'اجعلي الطول بين 150 و400 كلمة.'
+    'لا تُعِد كتابة المخرج، ولا تُضِف أفكارًا من عندك.',
+    'اجعل الطول بين 150 و400 كلمة.'
   ].join('\n');
 }
 
@@ -486,7 +490,7 @@ async function main() {
     ' — مهام مسجّلة: ' + tasks.length + '، مشاريع: ' + projects.length);
 
   const empIdeas = await employeeBrief(IDEAS_EMP.id);
-  const empQuality = await employeeBrief(QUALITY_EMP.id);
+  const empReviewer = await employeeBrief(REVIEWER.id);
   const ctx = companyContext(state, IDEAS_EMP.name);
 
   const openMine = focusTasksOf(tasks);
@@ -513,11 +517,11 @@ async function main() {
   console.log('مخرج ' + IDEAS_EMP.id + ': نموذج ' + ideas.model + ' · finishReason=' + (ideas.finish || '—') +
     ' · ' + ideas.text.length + ' حرفًا · ' + ideas.text.split(/\n\s*\n/).length + ' فقرة · ok');
 
-  /* 2) بولتكس يراجع */
+  /* 2) السيد حازم يراجع — نداء مستقل عن نداء الإسناد: فشل أحدهما لا يُسقط الآخر */
   let review = null;
   try {
-    review = await generate(qualitySystemPrompt(empQuality), qualityUserPrompt(ctx, ideasTitle, ideas.text, date));
-    console.log('مخرج ' + QUALITY_EMP.id + ': نموذج ' + review.model + ' · ' + review.text.length + ' حرفًا · ok');
+    review = await generate(reviewSystemPrompt(empReviewer), reviewUserPrompt(ctx, ideasTitle, ideas.text, date));
+    console.log('مخرج ' + REVIEWER.id + ': نموذج ' + review.model + ' · ' + review.text.length + ' حرفًا · ok');
   } catch (e) {
     // المخرج الأول موجود: نكتبه، ونسجّل أن المراجعة لم تتم
     await recordFailure(token, e, 'quality', nowIso, runId);
@@ -534,6 +538,7 @@ async function main() {
       try { emps = await readCol(token, 'employees'); } catch (e) { emps = []; }
       if (!emps.length) {
         emps = [];
+        /* المرشّحون للإسناد: الموظفون التنفيذيون. بولتكس يبقى منهم، والمدير لا يُسند لنفسه. */
         for (const e of [IDEAS_EMP, QUALITY_EMP]) {
           const br = await employeeBrief(e.id);
           emps.push({ id: e.id, name: br.name || e.name, position: br.position || '' });
@@ -589,7 +594,7 @@ async function main() {
   };
   if (review) {
     workDoc.entries.push({
-      employeeId: QUALITY_EMP.id, employeeName: QUALITY_EMP.name, role: 'review',
+      employeeId: REVIEWER.id, employeeName: REVIEWER.name, role: 'review',
       topic: 'مراجعة: ' + ideasTitle, model: review.model, text: review.text, at: nowIso, atText: stamp(now)
     });
   }
@@ -648,9 +653,9 @@ async function main() {
     const reviewTask = baseTask({
       id: reviewTaskId,
       title: 'مراجعة جودة: ' + ideasTitle,
-      description: 'مراجعة آلية كتبها ' + QUALITY_EMP.name + ' بنموذج ' + review.model + ' في ' + stamp(now) + ' على مخرج المهمة ' + ideasTaskId + '.',
-      assigneeId: QUALITY_EMP.id,
-      createdByName: QUALITY_EMP.name,
+      description: 'مراجعة آلية كتبها ' + REVIEWER.name + ' بنموذج ' + review.model + ' في ' + stamp(now) + ' على مخرج المهمة ' + ideasTaskId + '.',
+      assigneeId: REVIEWER.id,
+      createdByName: REVIEWER.name,
       now: nowIso, date: date,
       expectedDeliverables: 'حكم مكتوب على مخرج ' + IDEAS_EMP.name + ' قبل وصوله للمالك.',
       deliverables: [{
@@ -658,23 +663,23 @@ async function main() {
         name: 'مراجعة جودة — نموذج ' + review.model,
         url: '',
         note: 'النص الكامل في التعليق. المخرج المراجَع: ' + ideasTaskId + '.',
-        ts: nowIso, byName: QUALITY_EMP.name
+        ts: nowIso, byName: REVIEWER.name
       }],
-      comments: [{ id: 'cmt-' + runId + '-review', byName: QUALITY_EMP.name, text: review.text, ts: nowIso }],
+      comments: [{ id: 'cmt-' + runId + '-review', byName: REVIEWER.name, text: review.text, ts: nowIso }],
       evidence: [{
         id: 'ev-' + runId + '-review',
         text: 'مراجعة نصّية من نموذج ' + review.model + ' على مخرج ' + IDEAS_EMP.name + ' (' + ideasTaskId + '). لم يمرّ على أي مصدر خارجي.',
-        link: '', ts: nowIso, byName: QUALITY_EMP.name
+        link: '', ts: nowIso, byName: REVIEWER.name
       }],
       history: [
-        { ts: nowIso, by: QUALITY_EMP.name, action: 'أنشأ المهمة وسلّم المراجعة', note: 'نموذج ' + review.model },
-        { ts: nowIso, by: 'النظام', action: 'رفع المراجعة للمالك', note: 'القرار النهائي للمالك' }
+        { ts: nowIso, by: REVIEWER.name, action: 'أنشأ المهمة وسلّم المراجعة', note: 'نموذج ' + review.model },
+        { ts: nowIso, by: 'النظام', action: 'رفع المراجعة للمالك', note: 'مراجعة نموذج — الاعتماد للمالك وحده' }
       ],
       aiModel: review.model, runId: runId
     });
     docs.push(['companies/' + COMPANY + '/tasks/' + reviewTaskId, reviewTask]);
     docs.push(['companies/' + COMPANY + '/activity/act-' + runId + '-2', activityDoc({
-      id: 'act-' + runId + '-2', now: nowIso, actorName: QUALITY_EMP.name,
+      id: 'act-' + runId + '-2', now: nowIso, actorName: REVIEWER.name,
       action: 'راجع مخرجًا آليًا', entityId: reviewTaskId,
       detail: ideasTitle + ' — نموذج ' + review.model
     })]);
@@ -715,7 +720,7 @@ async function recordFailure(token, e, stage, nowIso, runId) {
   const doc = problemDoc({
     id: 'PRB-' + runId + '-' + stage,
     title: title,
-    employeeId: stage === 'ideas' ? IDEAS_EMP.id : QUALITY_EMP.id,
+    employeeId: stage === 'ideas' ? IDEAS_EMP.id : REVIEWER.id,
     severity: quota ? 'medium' : 'high',
     now: nowIso,
     cause: (quota ? 'تجاوز حد الطلبات المجاني على Gemini API. ' : 'خطأ من واجهة النموذج. ') + 'الرسالة: ' + String(e.message).slice(0, 400),
@@ -723,7 +728,7 @@ async function recordFailure(token, e, stage, nowIso, runId) {
     solution: quota
       ? 'الحد المجاني يُصفَّر عند منتصف الليل بتوقيت المحيط الهادئ. التشغيل القادم غدًا 09:00 القاهرة. لو تكرر النفاد، راجع حد المشروع في AI Studio.'
       : 'راجع سجل تشغيل GitHub Actions لهذا اليوم لمعرفة رمز الخطأ الكامل.',
-    description: 'تشغيل ' + runId + ' توقف في مرحلة: ' + (stage === 'ideas' ? IDEAS_EMP.name + ' (الأفكار)' : QUALITY_EMP.name + ' (الجودة)') + '. ' + String(e.message).slice(0, 600)
+    description: 'تشغيل ' + runId + ' توقف في مرحلة: ' + (stage === 'ideas' ? IDEAS_EMP.name + ' (الأفكار)' : REVIEWER.name + ' (المراجعة)') + '. ' + String(e.message).slice(0, 600)
   });
   if (DRY) { console.log('(dry-run) كانت ستُسجَّل مشكلة: ' + title + ' — ' + e.message); return; }
   /* لا مخرج اليوم: نكتب مستند العمل بحالة فشل صريحة، فيقوله التطبيق بدل أن يعرض فراغًا */
@@ -770,4 +775,4 @@ if (process.env.NX_LIB_ONLY !== '1') {
   });
 }
 
-export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, qualitySystemPrompt, qualityUserPrompt, generate, companyContext, dayKey, redactText, isConfidential, redactNames };
+export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, reviewSystemPrompt, reviewUserPrompt, generate, companyContext, dayKey, redactText, isConfidential, redactNames, REVIEWER, IDEAS_EMP, QUALITY_EMP };
