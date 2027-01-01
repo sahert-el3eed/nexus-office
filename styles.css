@@ -647,3 +647,7 @@ html[data-theme="light"] .chip.on { color:#fff }
 .bdg-d { font-size:10.5px; color:var(--grey); line-height:1.6; margin-top:2px }
 .bdg-s { font-size:10px; margin-top:4px; color:var(--green) }
 .bdg-s.off { color:var(--grey-2) }
+
+/* ===== الحضور الافتراضي ===== */
+.att-dot { display:inline-block; width:12px; height:12px; border-radius:50%; background:var(--surface-2); border:1px solid var(--line); margin-inline-end:4px }
+.att-dot.on { background:var(--green); border-color:var(--green) }

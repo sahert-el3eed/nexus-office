@@ -25,6 +25,7 @@ NX.NAV = [
   { group: 'WORKSPACE', items: [
     ['hq', 'المقر ثلاثي الأبعاد', 'building'],
     ['knowledge', 'ذكاء الشركة', 'spark'],
+    ['news', 'إعلانات الشركة', 'mail'],
     ['chat', 'الدردشة الداخلية', 'mail']
   ]},
   { group: 'SYSTEM', items: [

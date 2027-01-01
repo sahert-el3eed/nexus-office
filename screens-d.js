@@ -68,6 +68,38 @@ NX.register('hr', {
         : NX.empty('لا أحد لديه خبرة موثّقة بعد — لا يُرشَّح أحد على صفر')) +
       '<div class="note small mt-s">الترشيح يأتي من المدير الإداري في التشغيل اليومي، ويظهر هنا وفي شاشة الموافقات. موافقتك تُسجَّل باسمك، ويمكنها تغيير المسمّى الوظيفي. المستوى نفسه محسوب من الخبرة ولا يُمنح بقرار.</div></div>';
 
+    /* حضور افتراضي: أيام فيها نشاط مسجَّل فقط — وليس حضورًا بشريًا */
+    const dayKeys = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() - i * 864e5);
+      dayKeys.push(NX.store && NX.store.cairoDay ? NX.store.cairoDay(d) : d.toISOString().slice(0, 10));
+    }
+    const activityDays = {};
+    NX.state.employees.forEach(function (e) { activityDays[e.id] = {}; });
+    (NX.state.xpTx || []).forEach(function (t) {
+      const k = String(t.ts || '').slice(0, 10);
+      if (activityDays[t.employeeId]) activityDays[t.employeeId][k] = true;
+    });
+    (NX.state.tasks || []).forEach(function (t) {
+      if (!t.assigneeId || !activityDays[t.assigneeId]) return;
+      const k = String(t.createdAt || '').slice(0, 10);
+      if (k) activityDays[t.assigneeId][k] = true;
+    });
+
+    html += '<div class="card mt"><div class="card-h"><h3>حضور افتراضي — آخر ٧ أيام</h3><div class="spacer"></div>' +
+      '<span class="xs muted">أيام فيها نشاط مسجَّل</span></div>' +
+      '<div class="note small mb">هذا ليس حضورًا بشريًا ولا تسجيل دخول. النقطة تعني أن لهذا الموظف سجلًا في ذلك اليوم: خبرة ممنوحة أو مهمة مسندة أو مخرج مسجَّل. الأيام الفارغة تعني أنه لا سجل، ولا تُخترع لها نقطة.</div>' +
+      '<table class="tbl tbl-cards"><thead><tr><th>الموظف</th><th>الأيام السبعة</th><th>عدد الأيام</th></tr></thead><tbody>' +
+      NX.state.employees.map(function (e) {
+        const days = activityDays[e.id] || {};
+        const n = dayKeys.filter(function (k) { return days[k]; }).length;
+        return '<tr><td class="t-title">' + NX.personCell(e) + '</td>' +
+          '<td data-l="الأيام">' + dayKeys.map(function (k) {
+            return '<span class="att-dot' + (days[k] ? ' on' : '') + '" title="' + NX.attr(k + (days[k] ? ' — فيه نشاط' : ' — لا سجل')) + '"></span>';
+          }).join('') + '</td>' +
+          '<td class="num" data-l="عدد الأيام">' + n + ' / 7</td></tr>';
+      }).join('') + '</tbody></table></div>';
+
     html += '<div class="card mt"><div class="card-h"><h3>لوحة تطوير الفريق</h3></div>' +
       '<table class="tbl"><thead><tr><th>الموظف</th><th>المستوى</th><th>XP</th><th>آخر تقييم</th><th>خطط التطوير</th><th>ملاحظات</th></tr></thead><tbody>' +
       NX.state.employees.map(function (e) {
@@ -443,4 +475,89 @@ NX.register('leaderboard', {
 NX.act.lbRange = function (d) {
   NX.ui.tab.lb = { range: d.id };
   NX.go('leaderboard');
+};
+
+/* ============================ إعلانات الشركة ============================ */
+NX.NEWS_CATS = ['عام', 'تشغيلي', 'إنجاز', 'تنبيه'];
+
+NX.register('news', {
+  title: 'إعلانات الشركة',
+  render: function () {
+    const list = (NX.state.announcements || []).slice().sort(function (a, b) {
+      if (!!b.pinned !== !!a.pinned) return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0);
+      return String(b.ts || '').localeCompare(String(a.ts || ''));
+    });
+    let html = '<div class="page-head"><div><h1>إعلانات الشركة</h1>' +
+      '<div class="sub">' + list.length + ' إعلانًا · يكتبها المالك أو المدير، ولا يُنشأ إعلان آليًا</div></div>' +
+      '<div class="spacer"></div><button class="btn primary" data-act="newNews">+ إعلان</button></div>';
+
+    html += (list.length ? list.map(function (n) {
+      return '<div class="card mb"><div class="card-h"><h3>' + (n.pinned ? '📌 ' : '') + NX.esc(n.title) + '</h3><div class="spacer"></div>' +
+        '<span class="badge-i b-normal">' + NX.esc(n.category || 'عام') + '</span></div>' +
+        '<div class="xs muted">' + NX.esc(n.by || '') + ' · ' + NX.fmtDateTime(n.ts) + (n.editedAt ? ' · عُدّل ' + NX.fmtDateTime(n.editedAt) : '') + '</div>' +
+        '<div class="small mt-s">' + NX.nl2br(NX.esc(n.body || '')) + '</div>' +
+        '<div class="row mt-s"><button class="btn sm" data-act="editNews" data-id="' + NX.attr(n.id) + '">تعديل</button>' +
+        '<button class="btn sm" data-act="pinNews" data-id="' + NX.attr(n.id) + '">' + (n.pinned ? 'إلغاء التثبيت' : 'تثبيت') + '</button>' +
+        '<button class="btn sm danger" data-act="delNews" data-id="' + NX.attr(n.id) + '">حذف</button></div></div>';
+    }).join('') : NX.empty('لا إعلانات بعد — لا يُنشأ إعلان وهمي لعرض الشاشة')) + '</div>';
+    return html;
+  }
+});
+
+NX.act.newNews = function () {
+  NX.modal({
+    title: 'إعلان جديد',
+    body: '<div class="form"><div class="field"><label>العنوان</label><input id="nwT"></div>' +
+      '<div class="field"><label>النص</label><textarea id="nwB" rows="4"></textarea></div>' +
+      '<div class="field"><label>التصنيف</label><select id="nwC">' + NX.NEWS_CATS.map(function (c) { return '<option>' + NX.esc(c) + '</option>'; }).join('') + '</select></div>' +
+      '<label class="chk"><input type="checkbox" id="nwP"> تثبيت في الأعلى</label></div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="nwSave" type="button">نشر</button>',
+    onMount: function (w) {
+      w.querySelector('#nwSave').addEventListener('click', function () {
+        const t = w.querySelector('#nwT').value.trim();
+        if (!t) { NX.toast('العنوان مطلوب', 'err'); return; }
+        const n = { id: NX.uid('nws'), title: t, body: w.querySelector('#nwB').value.trim(), category: w.querySelector('#nwC').value, pinned: w.querySelector('#nwP').checked, ts: NX.now(), by: NX.actorName() };
+        NX.state.announcements.unshift(n);
+        NX.log('نشر إعلانًا', 'news', n.id, t);
+        NX.save(); NX.closeModal(); NX.go('news'); NX.toast('نُشر الإعلان', 'ok');
+      });
+    }
+  });
+};
+
+NX.act.editNews = function (d) {
+  const n = (NX.state.announcements || []).filter(function (x) { return x.id === d.id; })[0];
+  if (!n) return;
+  NX.modal({
+    title: 'تعديل الإعلان',
+    body: '<div class="form"><div class="field"><label>العنوان</label><input id="nwT" value="' + NX.attr(n.title) + '"></div>' +
+      '<div class="field"><label>النص</label><textarea id="nwB" rows="4">' + NX.esc(n.body || '') + '</textarea></div></div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="nwSave" type="button">حفظ</button>',
+    onMount: function (w) {
+      w.querySelector('#nwSave').addEventListener('click', function () {
+        n.title = w.querySelector('#nwT').value.trim() || n.title;
+        n.body = w.querySelector('#nwB').value.trim();
+        n.editedAt = NX.now();
+        NX.log('عدّل إعلانًا', 'news', n.id, n.title);
+        NX.save(); NX.closeModal(); NX.go('news'); NX.toast('حُفظ التعديل', 'ok');
+      });
+    }
+  });
+};
+
+NX.act.pinNews = function (d) {
+  const n = (NX.state.announcements || []).filter(function (x) { return x.id === d.id; })[0];
+  if (!n) return;
+  n.pinned = !n.pinned;
+  NX.save(); NX.go('news');
+};
+
+NX.act.delNews = function (d) {
+  const n = (NX.state.announcements || []).filter(function (x) { return x.id === d.id; })[0];
+  if (!n) return;
+  NX.confirm && NX.confirm('حذف الإعلان: ' + n.title + '؟', function () {
+    NX.state.announcements = NX.state.announcements.filter(function (x) { return x.id !== d.id; });
+    NX.log('حذف إعلانًا', 'news', n.id, n.title);
+    NX.save(); NX.go('news'); NX.toast('حُذف الإعلان', 'ok');
+  });
 };
