@@ -219,19 +219,19 @@ NX.register('inbox', {
 NX.act.inboxCat = function (d) {
   const f = NX.ui.tab.inbox || (NX.ui.tab.inbox = { cat: 'all', unread: false });
   f.cat = d.id;
-  NX.render();
+  NX.go('inbox');
 };
 
 NX.act.inboxUnread = function () {
   const f = NX.ui.tab.inbox || (NX.ui.tab.inbox = { cat: 'all', unread: false });
   f.unread = !f.unread;
-  NX.render();
+  NX.go('inbox');
 };
 
 NX.act.inboxReadAll = function () {
   let n = 0;
   (NX.state.notifications || []).forEach(function (x) { if (!x.read) { x.read = true; n++; } });
   if (!n) return;
-  NX.save(); NX.refreshBell(); NX.render();
+  NX.save(); NX.refreshBell(); NX.go('inbox');
   NX.toast('عُلّمت ' + n + ' رسالة كمقروءة', 'ok');
 };

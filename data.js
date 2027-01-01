@@ -4,7 +4,7 @@
    ============================================================ */
 
 const NX = {};
-NX.BUILD = '1.10.13';
+NX.BUILD = '1.10.14';
 NX.BUILD_DATE = '2026-12-30';
 NX.REPO = 'https://github.com/sahert-el3eed/nexus-office';
 
