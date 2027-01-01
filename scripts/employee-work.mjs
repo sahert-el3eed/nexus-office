@@ -87,6 +87,33 @@ async function readCol(token, col) {
   return ((await r.json()).documents || []).map(docToObj);
 }
 
+/* حالة الشركة: مستند الشركة أولًا (هكذا يحفظها التطبيق)، ثم المجموعات المنفصلة.
+   يعيد أيضًا عدد المهام المفتوحة المُسندة إلى الموظفة كي يظهر في السجل. */
+async function loadState(token) {
+  const r = await fetch(`${BASE}/companies/${COMPANY}`, { headers: { authorization: `Bearer ${token}` } });
+  if (r.ok) {
+    const doc = docToObj(await r.json());
+    if (doc && doc.state && typeof doc.state === 'object') {
+      const st = doc.state;
+      return {
+        source: 'company_doc',
+        state: {
+          meta: { owner: st.owner || {}, settings: st.settings || {} },
+          tasks: Array.isArray(st.tasks) ? st.tasks : [],
+          projects: Array.isArray(st.projects) ? st.projects : []
+        }
+      };
+    }
+  }
+  const tasks = await readCol(token, 'tasks');
+  const projects = await readCol(token, 'projects');
+  const meta = await (async function () {
+    const m = await fetch(`${BASE}/companies/${COMPANY}/data/meta`, { headers: { authorization: `Bearer ${token}` } });
+    return m.ok ? docToObj(await m.json()) : null;
+  })();
+  return { source: 'collections', state: { meta: meta, tasks: tasks, projects: projects } };
+}
+
 async function writeDoc(token, path, obj) {
   const body = { fields: {} };
   for (const k of Object.keys(obj)) body.fields[k] = toValue(obj[k]);
@@ -393,14 +420,15 @@ async function main() {
   }
 
   const token = await signIn();
-  const tasks = await readCol(token, 'tasks');
-  const projects = await readCol(token, 'projects');
-  const meta = await (async function () {
-    const r = await fetch(`${BASE}/companies/${COMPANY}/data/meta`, { headers: { authorization: `Bearer ${token}` } });
-    return r.ok ? docToObj(await r.json()) : null;
-  })();
-  const state = { meta: meta, tasks: tasks, projects: projects };
-  console.log('الشركة ' + COMPANY + ' — مهام مسجّلة: ' + tasks.length + '، مشاريع: ' + projects.length);
+  /* حالة الشركة كما يحفظها التطبيق: الحالة كاملة داخل مستند الشركة نفسه.
+     القراءة من المجموعات المنفصلة احتياطٌ للشركات المرحَّلة فقط — وكانت هذه
+     القراءة وحدها هي السبب في أن السكربت لم يرَ أي مهمة في التطبيق. */
+  const loaded = await loadState(token);
+  const state = loaded.state;
+  const tasks = state.tasks || [];
+  const projects = state.projects || [];
+  console.log('الشركة ' + COMPANY + ' — مصدر الحالة: ' + loaded.source +
+    ' — مهام مسجّلة: ' + tasks.length + '، مشاريع: ' + projects.length);
 
   const empIdeas = await employeeBrief(IDEAS_EMP.id);
   const empQuality = await employeeBrief(QUALITY_EMP.id);
@@ -412,7 +440,8 @@ async function main() {
     ? 'أفكار: ' + String(focusTask.title).slice(0, 60)
     : 'مسح أفكار — ' + date;
 
-  console.log('المهمة المستهدفة: ' + (focusTask ? focusTask.id + ' (مفتوحة ومُسندة إلى ' + IDEAS_EMP.id + ')' : 'لا شيء — مسح دوري'));
+  console.log('المهمة المستهدفة: ' + (focusTask ? focusTask.id + ' (مفتوحة ومُسندة إلى ' + IDEAS_EMP.id + ')' : 'لا شيء — مسح دوري') +
+    ' | مهامها المفتوحة: ' + openMine.length);
   console.log('النموذج: ' + MODEL + (FALLBACK_MODEL ? ' (بديل: ' + FALLBACK_MODEL + ')' : '') + ' | مفتاح مضبوط: ' + (GEMINI_KEY ? 'نعم' : 'لا'));
   if (DRY) console.log('وضع التجربة (--dry-run): لن تُكتب أي مستندات في Firestore.');
 
