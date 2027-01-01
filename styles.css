@@ -522,10 +522,10 @@ p{margin:0 0 8px}
 }
 
 /* ===== ملف الموظف: المخرجات وتقييمات المدير ===== */
-.dlv { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; background:var(--card2,#15181d) }
+.dlv { border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:8px; background:#f8fafd; color:var(--ink) }
 .dlv summary { cursor:pointer; font-size:13px; line-height:1.7; list-style:none }
 .dlv summary::-webkit-details-marker { display:none }
 .dlv summary::before { content:'▸'; display:inline-block; margin-inline-end:6px; color:var(--muted) }
 .dlv[open] summary::before { content:'▾' }
-.dlv-body { margin:10px 0 8px; font-size:13px; line-height:1.9; white-space:pre-wrap; overflow-wrap:anywhere; max-height:340px; overflow:auto }
+.dlv-body { margin:10px 0 8px; font-size:13px; line-height:1.9; color:var(--ink); background:#fff; border:1px solid var(--line-2); border-radius:8px; padding:10px 12px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:340px; overflow:auto }
 @media (max-width:640px){ .dlv-body{ max-height:none } }
