@@ -602,3 +602,18 @@ html[data-theme="light"] .chip.on { color:#fff }
 .dlv { background:var(--surface-2) }
 .dlv-body { background:var(--white) !important; border-color:var(--line-2) !important }
 .mt-line { background:var(--surface-2) }
+
+/* ===== لوحة القيادة: كثافة ومعلومات لا زخرفة ===== */
+.act-row { display:flex; align-items:center; gap:8px; width:100%; text-align:right; background:transparent; border:0;
+  border-bottom:1px solid var(--line-2); padding:9px 2px; cursor:pointer; color:var(--ink); font-size:12.5px }
+.act-row:last-of-type { border-bottom:0 }
+.act-row:hover { background:var(--surface-2) }
+.act-t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.act-go { font-size:11px; color:var(--blue); font-weight:700; flex:0 0 auto }
+.kpi { padding:12px 14px }
+.kpi .k-val { font-size:24px; font-variant-numeric:tabular-nums; letter-spacing:-.01em }
+.kpi .k-label { font-size:11px; letter-spacing:.02em }
+.kpi .k-sub { font-size:10.5px; line-height:1.5 }
+.card-h h3 { font-weight:700 }
+.tl-item { border-inline-start:2px solid var(--line); padding-inline-start:10px }
+.tl-t { font-size:12.5px }

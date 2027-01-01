@@ -103,6 +103,37 @@ NX.register('dashboard', {
       NX.kpi('تعارضات غير محلولة', openConflicts, 'تعديلات متزامنة من أكثر من جهاز', openConflicts ? 'bad' : '') +
       '</div>';
 
+    /* مركز إجراءات الرئيس: كل بند هنا من سجل فعلي، وكل زر ينقل إلى مصدره */
+    const acts = [];
+    (NX.state.approvals || []).filter(function (a) { return a.status === 'pending'; }).forEach(function (a) {
+      acts.push({ k: 'اعتماد', t: (a.title || a.employeeName || a.id), s: 'approvals', c: 'warn', at: a.ts });
+    });
+    (NX.state.problems || []).filter(function (x) { return x.status !== 'closed'; }).forEach(function (x) {
+      acts.push({ k: 'مشكلة', t: x.title, s: 'problems', c: (x.severity === 'high' || x.severity === 'critical') ? 'bad' : 'warn', at: x.ts });
+    });
+    if (openConflicts) acts.push({ k: 'تعارض', t: openConflicts + ' تعارضًا غير محلول', s: 'conflicts', c: 'bad', at: '' });
+    const unreadMsgs = NX.unreadCount();
+    if (unreadMsgs) acts.push({ k: 'رسائل', t: unreadMsgs + ' رسالة غير مقروءة', s: 'inbox', c: '', at: '' });
+    acts.sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
+    const recentAct = (NX.state.activity || []).slice(0, 6);
+
+    html += '<div class="grid g-1-2 mt">' +
+      '<div class="card"><div class="card-h"><h3>مركز إجراءات الرئيس</h3><div class="spacer"></div>' +
+      '<span class="xs muted">' + acts.length + ' بندًا</span></div>' +
+      (acts.length ? acts.slice(0, 8).map(function (a) {
+        return '<button class="act-row" data-act="go" data-screen="' + NX.attr(a.s) + '" type="button">' +
+          '<span class="badge-i ' + (a.c === 'bad' ? 'b-critical' : a.c === 'warn' ? 'b-under_review' : 'b-normal') + '">' + NX.esc(a.k) + '</span>' +
+          '<span class="act-t">' + NX.esc(a.t) + '</span>' +
+          '<span class="act-go">فتح</span></button>';
+      }).join('') : NX.empty('لا شيء بانتظارك الآن — لا اعتمادات ولا مشكلات ولا تعارضات')) +
+      '<div class="xs muted mt-s">كل بند هنا مأخوذ من سجل حقيقي، والقرار لا يُتخذ من هذه الشاشة.</div></div>' +
+      '<div class="card"><div class="card-h"><h3>آخر النشاط</h3><div class="spacer"></div>' +
+      '<button class="btn sm" data-act="go" data-screen="activity">السجل الكامل</button></div>' +
+      (recentAct.length ? '<div class="tl">' + recentAct.map(function (a) {
+        return '<div class="tl-item"><div class="tl-t">' + NX.esc(a.action) + (a.detail ? ' — ' + NX.esc(String(a.detail).slice(0, 80)) : '') + '</div>' +
+          '<div class="tl-m">' + NX.esc(a.actorName || '') + ' · ' + NX.fmtDateTime(a.ts) + '</div></div>';
+      }).join('') + '</div>' : NX.empty('لا نشاط مسجّل بعد')) + '</div></div>';
+
     if (openConflicts) {
       html += '<div class="note warn mt">' + NX.esc('لديك ' + openConflicts + ' تعارضًا غير محلول — نسختك محفوظة كاملة ولم يُكتب فوق أي تعديل.') +
         ' <button class="btn sm" data-act="go" data-screen="conflicts">فتح التعارضات</button></div>';
