@@ -4,7 +4,7 @@
    ============================================================ */
 
 const NX = {};
-NX.BUILD = '1.11.4';
+NX.BUILD = '1.12.0';
 NX.BUILD_DATE = '2026-12-30';
 NX.REPO = 'https://github.com/sahert-el3eed/nexus-office';
 
@@ -221,6 +221,7 @@ NX.DEFAULT_INTEGRATIONS = {
 };
 
 NX.DEFAULT_SETTINGS = {
+  theme: 'dark',
   levels: JSON.parse(JSON.stringify(NX.DEFAULT_LEVELS)),
   xpCriteria: JSON.parse(JSON.stringify(NX.XP_CRITERIA)),
   hrWeights: JSON.parse(JSON.stringify(NX.HR_WEIGHTS)),

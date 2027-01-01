@@ -1,37 +1,48 @@
 /* ============================================================
    NEXUS OFFICE — طبقة الهوية البصرية الوحيدة
-   كل لون وخط ونصف قطر وظل ومسافة تُعرَّف هنا فقط، والباقي يستخدمها.
-   تغيير الشكل = تغيير القيم في هذا الملف، بلا لمس أي منطق.
-   لا تُضاف ألوان صريحة في styles.css أو في الشاشات.
+   كل لون وخط ونصف قطر وظل ومسافة تُعرَّف هنا فقط.
+   الوضع الافتراضي داكن، والفاتح بنفس الأسماء عبر html[data-theme="light"].
+   تغيير الشكل = تغيير القيم هنا، بلا لمس أي منطق أو أي شاشة.
    ============================================================ */
 :root{
-  /* الهوية الأساسية */
-  --navy:#0f1e3d; --navy-2:#16294f; --navy-3:#1e355f; --navy-4:#2a4a86; --navy-5:#0c1730;
-  --blue:#2f6fed; --blue-soft:#e8f0fe; --blue-mid:#6aa8f7; --blue-tint:#f2f7ff; --blue-line:#dbe6f8;
-  /* الأسطح والخطوط */
-  --white:#ffffff; --bg:#f4f7fc; --line:#e2e8f2; --line-2:#eef2f9;
-  --surface-2:#f8fafd; --surface-3:#fbfdff; --surface-4:#fbfcfe;
+  /* الأسطح */
+  --bg:#090B10; --white:#151B25; --surface-2:#11151D; --surface-3:#131923; --surface-4:#131923;
+  --sidebar:#0D1118; --line:#232A36; --line-2:#1B222D;
   /* النصوص */
-  --grey:#64748b; --grey-2:#8a97ab; --grey-3:#8b98ad; --grey-4:#5b6b85; --ink:#111c33;
+  --ink:#F4F7FA; --grey:#9AA6B5; --grey-2:#8B97A7; --grey-3:#8B97A7; --grey-4:#AEB9C7;
+  /* الهوية */
+  --navy:#0D1118; --navy-2:#11151D; --navy-3:#161C26; --navy-4:#1D2531; --navy-5:#090B10;
+  --blue:#55C7E8; --blue-soft:#12242C; --blue-mid:#7C9EFF; --blue-tint:#101A22; --blue-line:#1E3A46;
   /* الحالات */
-  --green:#12805c; --green-soft:#e3f6ee; --green-dark:#0d6a4c;
-  --amber:#9a6207; --amber-soft:#fdf3e2; --amber-dark:#8a5a06; --amber-line:#fbe9c8; --amber-tint:#fffaf0;
-  --red:#b3261e; --red-soft:#fdecea; --red-bright:#ff5b4a;
-  --violet:#5b3fbf; --violet-soft:#efeafe;
+  --green:#45C486; --green-soft:#12241C; --green-dark:#45C486;
+  --amber:#E9B95D; --amber-soft:#241E12; --amber-dark:#E9B95D; --amber-line:#3A2F19; --amber-tint:#1C1710;
+  --red:#E56B73; --red-soft:#2A1618; --red-bright:#E56B73;
+  --violet:#7C9EFF; --violet-soft:#151C2E;
   /* الشكل */
-  --radius:14px; --radius-sm:10px;
+  --radius:12px; --radius-sm:9px;
   --space-1:6px; --space-2:10px; --space-3:14px; --space-4:18px;
-  --shadow:0 1px 2px rgba(16,30,61,.06),0 8px 24px rgba(16,30,61,.06);
-  --shadow-lg:0 20px 60px rgba(9,20,44,.22);
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.28);
+  --shadow-lg:0 24px 70px rgba(0,0,0,.55);
   --font:"Segoe UI",Tahoma,"Noto Kufi Arabic","Helvetica Neue",Arial,sans-serif;
+  color-scheme:dark;
 }
 
-/* الوضع الليلي: نفس الأسماء، قيم مختلفة — لا يتغيّر أي منطق ولا أي شاشة */
-html[data-theme="dark"]{
-  --white:#141a24; --bg:#0d1219; --line:#232c3a; --line-2:#1b2430;
-  --surface-2:#161d28; --surface-3:#151b25; --surface-4:#151b25;
-  --ink:#e8eef8; --grey:#9aa8bd; --grey-2:#8494ab; --grey-3:#7d8ca3; --grey-4:#a7b4c7;
-  --navy:#0a1220; --navy-2:#0d1626; --navy-3:#122038;
-  --blue-soft:#16233a; --blue-tint:#141d2b; --blue-line:#243550;
-  --green-soft:#12261f; --amber-soft:#2a2113; --red-soft:#2a1715; --violet-soft:#1d1a30;
+/* الوضع الفاتح: نفس الأسماء، قيم مختلفة، ولا يتغيّر أي منطق */
+html[data-theme="light"]{
+  --bg:#F6F8FB; --white:#FFFFFF; --surface-2:#FFFFFF; --surface-3:#FBFCFE; --surface-4:#FBFCFE;
+  --sidebar:#FFFFFF; --line:#E2E8F2; --line-2:#EEF2F9;
+  --ink:#0F1720; --grey:#5A6675; --grey-2:#6B7787; --grey-3:#6B7787; --grey-4:#4C5766;
+  --navy:#0D1118; --navy-2:#11151D; --navy-3:#1B2431; --navy-4:#2A3546; --navy-5:#090B10;
+  --blue:#0E7FA6; --blue-soft:#E7F4F9; --blue-mid:#3F63D8; --blue-tint:#F0F8FB; --blue-line:#CFE6EF;
+  --green:#12805C; --green-soft:#E3F6EE; --green-dark:#0D6A4C;
+  --amber:#9A6207; --amber-soft:#FDF3E2; --amber-dark:#8A5A06; --amber-line:#FBE9C8; --amber-tint:#FFFAF0;
+  --red:#B3261E; --red-soft:#FDECEA; --red-bright:#B3261E;
+  --violet:#3F63D8; --violet-soft:#EEF1FE;
+  --shadow:0 1px 2px rgba(16,30,61,.06),0 8px 24px rgba(16,30,61,.06);
+  --shadow-lg:0 20px 60px rgba(9,20,44,.18);
+  color-scheme:light;
+}
+
+@media (prefers-reduced-motion: reduce){
+  *{ animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; scroll-behavior:auto !important }
 }

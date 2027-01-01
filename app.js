@@ -3,37 +3,34 @@
    ============================================================ */
 
 NX.NAV = [
-  { group: 'القيادة', items: [
-    ['dashboard', 'لوحة التحكم', 'grid'],
-    ['director', 'مكتب المدير', 'star'],
-    ['hazem', 'محادثة حازم', 'mail'],
-    ['hq', 'المقر الافتراضي', 'building'],
-    ['office', 'خريطة المقر', 'grid']
+  { group: 'OVERVIEW', items: [
+    ['dashboard', 'لوحة القيادة', 'grid'],
+    ['office', 'خريطة المقر', 'building']
   ]},
-  { group: 'العمل', items: [
+  { group: 'MANAGEMENT', items: [
     ['employees', 'الموظفون', 'users'],
     ['tasks', 'المهام', 'list'],
     ['projects', 'المشاريع', 'layers'],
-    ['chat', 'الدردشة الداخلية', 'mail'],
+    ['hr', 'الأداء والترقيات', 'trend'],
+    ['ideas', 'تقييم الأفكار', 'bulb']
+  ]},
+  { group: 'COMMUNICATION', items: [
+    ['inbox', 'صندوق الرئيس', 'mail'],
+    ['hazem', 'محادثة حازم', 'star'],
+    ['director', 'مكتب المدير', 'person'],
+    ['reports', 'التقارير', 'report'],
     ['meetings', 'الاجتماعات', 'clock']
   ]},
-  { group: 'الأداء والتطوير', items: [
-    ['xp', 'الخبرة والترقيات', 'trend'],
-    ['hr', 'الموارد البشرية', 'person'],
-    ['ideas', 'تقييم الأفكار', 'bulb'],
-    ['knowledge', 'ذكاء الشركة', 'spark']
+  { group: 'WORKSPACE', items: [
+    ['hq', 'المقر ثلاثي الأبعاد', 'building'],
+    ['knowledge', 'ذكاء الشركة', 'spark'],
+    ['chat', 'الدردشة الداخلية', 'mail']
   ]},
-  { group: 'المتابعة', items: [
-    ['inbox', 'صندوق الرئيس', 'mail'],
-    ['reports', 'التقارير', 'report'],
+  { group: 'SYSTEM', items: [
     ['approvals', 'الموافقات', 'check'],
-    ['conflicts', 'التعارضات', 'alert'],
     ['problems', 'المشكلات والمخاطر', 'alert'],
-    ['activity', 'سجل النشاط', 'clock']
-  ]},
-  { group: 'النظام', items: [
-    ['email', 'مركز البريد', 'mail', true],
-    ['finance', 'الإدارة المالية', 'wallet', true],
+    ['conflicts', 'التعارضات', 'alert'],
+    ['activity', 'سجل النشاط', 'clock'],
     ['settings', 'الإعدادات', 'gear']
   ]}
 ];
@@ -447,9 +444,25 @@ NX.openPalette = function () {
   NX.globalSearch(inp.value || '');
 };
 
+NX.applyTheme = function (mode) {
+  const m = mode === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', m);
+  if (NX.state && NX.state.settings) NX.state.settings.theme = m;
+  return m;
+};
+
+NX.act.toggleTheme = function () {
+  const cur = (NX.state.settings && NX.state.settings.theme) === 'light' ? 'light' : 'dark';
+  const next = cur === 'light' ? 'dark' : 'light';
+  NX.applyTheme(next);
+  NX.save();
+  NX.toast(next === 'light' ? 'الوضع الفاتح' : 'الوضع الداكن', 'ok');
+};
+
 document.addEventListener('DOMContentLoaded', function () {
   const loaded = NX.load();
   NX.state = loaded || NX.blankState();
+  NX.applyTheme((NX.state.settings && NX.state.settings.theme) || 'dark');
   NX.recalcAll();
 
   document.querySelectorAll('.role-btn').forEach(function (b) {
