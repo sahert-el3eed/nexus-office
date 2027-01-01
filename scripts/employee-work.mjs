@@ -128,8 +128,10 @@ async function writeDoc(token, path, obj) {
 
 /* ---------- الموظفتان: تعليماتهما تُقرأ من data.js نفسه، لا نسخة ثانية ---------- */
 const IDEAS_EMP = { id: 'EMP-01', name: 'أم خالد' };
-/* بولتكس هو من يراجع المخرج اليومي. المدير (DIR-01) يُسند فقط، ومراجعة بولتكس تبقى مراجعة نموذج لا اعتمادًا. */
+/* بولتكس موظف قائم ويبقى في السجل وقابلًا للإسناد، لكنه لم يعد هو من يراجع المخرج اليومي. */
 const QUALITY_EMP = { id: 'EMP-11', name: 'بولتكس' };
+/* المدير هو من يراجع المخرج الآن — بدور المدير نفسه، ومراجعته تبقى مراجعة نموذج لا اعتمادًا. */
+const REVIEWER = { id: 'DIR-01', name: 'السيد حازم' };
 
 async function employeeBrief(id) {
   try {
@@ -465,6 +467,163 @@ function reviewUserPrompt(ctx, ideasTitle, ideasText, date) {
   ].join('\n');
 }
 
+
+/* ---------- قدرات المدير: قدرة واحدة في اليوم، بالتناوب ----------
+   نداء واحد فقط لكل قدرة، ولكل قدرة فشلها المستقل. ولا تُكتب قدرة بلا دليل:
+   لا تعليق بلا مخرج، ولا مشكلة بلا مهمة متأخرة أو راكدة، ولا ترشيح بلا مخرج فعلي،
+   ولا ملخّص بلا وقائع في الأسبوع. الصمت أصدق من اختراع نشاط. */
+
+function dayNumber(dateKey) {
+  return Math.floor(Date.parse(dateKey + 'T00:00:00Z') / 86400000);
+}
+
+function capabilityOf(dateKey) {
+  /* الجمعة: الملخّص الأسبوعي. بقية الأيام: تعليق ثم مشكلة ثم ترشيح بالتناوب. */
+  if (new Date(dateKey + 'T00:00:00Z').getUTCDay() === 5) return 'summary';
+  const rot = ['comment', 'problem', 'nomination'];
+  return rot[dayNumber(dateKey) % rot.length];
+}
+
+function openTasksOf(tasks) {
+  return (tasks || []).filter(function (t) { return t.status !== 'completed' && t.status !== 'canceled'; });
+}
+
+function problemCandidate(tasks, dateKey) {
+  const open = openTasksOf(tasks);
+  const overdue = open.filter(function (t) { return t.deadline && String(t.deadline).slice(0, 10) < dateKey; });
+  if (overdue.length) return { reason: 'overdue', task: overdue[0] };
+  const stale = open.filter(function (t) {
+    const st = String(t._updAt || t.createdAt || '').slice(0, 10);
+    if (!st) return false;
+    const days = (Date.parse(dateKey + 'T00:00:00Z') - Date.parse(st + 'T00:00:00Z')) / 86400000;
+    return days >= 7;
+  });
+  if (stale.length) return { reason: 'stale', task: stale[0] };
+  return null;
+}
+
+function promotionCandidate(tasks, dateKey) {
+  const since = Date.parse(dateKey + 'T00:00:00Z') - 30 * 86400000;
+  const by = {};
+  (tasks || []).forEach(function (t) {
+    if (!t.assigneeId || t.status !== 'completed') return;
+    const at = Date.parse(String(t.completedAt || t._updAt || t.createdAt || '').slice(0, 10) + 'T00:00:00Z');
+    if (!isNaN(at) && at < since) return;
+    const d = by[t.assigneeId] || (by[t.assigneeId] = { id: t.assigneeId, name: t.assigneeName || t.createdByName || '', done: 0, deliverables: 0 });
+    d.done++;
+    d.deliverables += (t.deliverables || []).length;
+  });
+  const list = Object.keys(by).map(function (k) { return by[k]; })
+    .filter(function (x) { return x.done >= 2 && x.deliverables >= 1; })
+    .sort(function (a, b) { return b.done - a.done; });
+  return list[0] || null;
+}
+
+/* وقائع الأسبوع للملخّص: من السجل فقط */
+function weekFacts(tasks, dateKey) {
+  const since = Date.parse(dateKey + 'T00:00:00Z') - 7 * 86400000;
+  const inWeek = function (t) {
+    const at = Date.parse(String(t.completedAt || t._updAt || t.createdAt || '').slice(0, 10) + 'T00:00:00Z');
+    return !isNaN(at) && at >= since;
+  };
+  const done = (tasks || []).filter(function (t) { return t.status === 'completed' && inWeek(t); });
+  const open = openTasksOf(tasks);
+  const overdue = open.filter(function (t) { return t.deadline && String(t.deadline).slice(0, 10) < dateKey; });
+  return { done: done, open: open, overdue: overdue };
+}
+
+async function runDirectorCapability(o) {
+  const kind = o.kind;
+
+  if (kind === 'comment') {
+    if (!o.ideas) { console.log('قدرة المدير (تعليق): لا مخرج اليوم — لم يُطلب من النموذج شيء.'); return null; }
+    const taskId = 'TSK-AI-' + o.date + '-' + IDEAS_EMP.id;
+    const r = await generate(
+      'أنت السيد حازم، المدير الإداري التنفيذي. تكتب تعليقًا واحدًا محددًا على مخرج موظفة. لا تدّعي وقائع ليست في النص، ولا تكتب رموز ماركداون.',
+      [
+        'المخرج: ' + redactText(String(o.ideasTitle)),
+        '--- نص المخرج ---',
+        redactText(String(o.ideas.text).slice(0, 4000)),
+        '--- نهاية المخرج ---',
+        o.review ? 'مراجعة الجودة عليه: ' + redactText(String(o.review.text).slice(0, 1500)) : 'لا مراجعة جودة اليوم.',
+        'اكتب تعليقك: سبب حكمك، وملاحظاتك، وما تريد تغييره بالتحديد. من 60 إلى 160 كلمة.'
+      ].join('\n\n')
+    );
+    return { kind: 'comment', model: r.model, at: o.nowIso, atText: stamp(o.now),
+      comment: { taskId: taskId, text: String(r.text || '').trim() } };
+  }
+
+  if (kind === 'problem') {
+    const cand = problemCandidate(o.tasks, o.date);
+    if (!cand) { console.log('قدرة المدير (مشكلة): لا مهمة متأخرة ولا راكدة اليوم — لم يُطلب من النموذج شيء.'); return null; }
+    const t = cand.task;
+    const r = await generate(
+      'أنت السيد حازم، المدير الإداري التنفيذي. تُبلّغ المالك بمشكلة تشغيلية واحدة بدقة، بلا تهويل وبلا اختراع.',
+      [
+        'المهمة: ' + redactText(String(t.title || '')),
+        'الحالة: ' + String(t.status || '') + (t.deadline ? ' | الموعد: ' + String(t.deadline).slice(0, 10) : ''),
+        'المُسند إليها: ' + String(t.assigneeId || 'بدون إسناد'),
+        'سبب التنبيه: ' + (cand.reason === 'overdue' ? 'الموعد فات' : 'لا حركة على المهمة منذ أسبوع أو أكثر'),
+        'أعد JSON فقط: {"title":"عنوان المشكلة","severity":"high أو medium أو low","cause":"السبب","actions":"ما فعلته أو تطلبه الآن","solution":"ما ينهي المشكلة"}'
+      ].join('\n')
+    );
+    let j = null;
+    try { const mm = String(r.text || '').replace(/```/g, '').match(/\{[\s\S]*\}/); if (mm) j = JSON.parse(mm[0]); } catch (err) { j = null; }
+    return {
+      kind: 'problem', model: r.model, at: o.nowIso, atText: stamp(o.now),
+      problem: {
+        taskId: t.id, employeeId: t.assigneeId || '',
+        title: j && j.title ? redactText(String(j.title).slice(0, 160)) : 'مشكلة تشغيلية على مهمة ' + t.id,
+        severity: j && /^(high|medium|low)$/.test(String(j.severity)) ? String(j.severity) : (cand.reason === 'overdue' ? 'high' : 'medium'),
+        cause: redactText(String((j && j.cause) || r.text || '').slice(0, 600)),
+        actions: redactText(String((j && j.actions) || '').slice(0, 400)),
+        solution: redactText(String((j && j.solution) || '').slice(0, 400)),
+        reason: cand.reason
+      }
+    };
+  }
+
+  if (kind === 'nomination') {
+    const cand = promotionCandidate(o.tasks, o.date);
+    if (!cand) { console.log('قدرة المدير (ترشيح): لا مخرج فعلي يستحق ترشيحًا — لم يُطلب من النموذج شيء.'); return null; }
+    const r = await generate(
+      'أنت السيد حازم، المدير الإداري التنفيذي. تُرشّح موظفًا واحدًا للترقية بناءً على مخرج فعلي مسجَّل فقط. الترشيح توصية، وليس اعتمادًا، ولا يغيّر رتبة ولا XP.',
+      [
+        'الموظف المرشَّح: ' + cand.id + (cand.name ? ' | ' + cand.name : ''),
+        'الدليل من السجل: مهام مكتملة في آخر 30 يومًا: ' + cand.done + ' · مخرجات مسجَّلة: ' + cand.deliverables,
+        'اكتب سبب الترشيح في 60 إلى 140 كلمة، بلا رموز ماركداون، واذكر الدليل الرقمي نفسه.'
+      ].join('\n')
+    );
+    return { kind: 'nomination', model: r.model, at: o.nowIso, atText: stamp(o.now),
+      nomination: { employeeId: cand.id, employeeName: cand.name || '', reason: redactText(String(r.text || '').trim().slice(0, 1200)),
+        evidence: { done: cand.done, deliverables: cand.deliverables } } };
+  }
+
+  if (kind === 'summary') {
+    const w = weekFacts(o.tasks, o.date);
+    if (!w.done.length && !w.open.length) {
+      console.log('قدرة المدير (ملخّص): لا وقائع في الأسبوع — لم يُطلب من النموذج شيء.');
+      return null;
+    }
+    const r = await generate(
+      'أنت السيد حازم، المدير الإداري التنفيذي. تكتب ملخّصًا أسبوعيًا للمالك: ما أُنجز، وما تعطّل، ومن يحتاج دفعة. بلا رموز ماركداون وبلا اختراع.',
+      [
+        'الأرقام من السجل:',
+        '- مهام مكتملة هذا الأسبوع: ' + w.done.length,
+        '- مهام مفتوحة: ' + w.open.length,
+        '- مهام متأخرة: ' + w.overdue.length,
+        'عناوين ما أُنجز: ' + (w.done.slice(0, 8).map(function (t) { return redactText(String(t.title || '')); }).join(' | ') || 'لا شيء'),
+        'عناوين المفتوح: ' + (w.open.slice(0, 8).map(function (t) { return redactText(String(t.title || '')); }).join(' | ') || 'لا شيء'),
+        'اكتب الملخّص في 120 إلى 260 كلمة.'
+      ].join('\n')
+    );
+    return { kind: 'summary', model: r.model, at: o.nowIso, atText: stamp(o.now),
+      summary: { text: String(r.text || '').trim(), done: w.done.length, open: w.open.length, overdue: w.overdue.length } };
+  }
+
+  return null;
+}
+
 /* ---------- التشغيل ---------- */
 async function main() {
   const now = new Date();
@@ -488,7 +647,7 @@ async function main() {
     ' — مهام مسجّلة: ' + tasks.length + '، مشاريع: ' + projects.length);
 
   const empIdeas = await employeeBrief(IDEAS_EMP.id);
-  const empQuality = await employeeBrief(QUALITY_EMP.id);
+  const empReviewer = await employeeBrief(REVIEWER.id);
   const ctx = companyContext(state, IDEAS_EMP.name);
 
   const openMine = focusTasksOf(tasks);
@@ -503,7 +662,7 @@ async function main() {
   if (DRY) console.log('وضع التجربة (--dry-run): لن تُكتب أي مستندات في Firestore.');
 
   /* 1) السيد حازم يُسند مهمة واحدة — أول نداء في التشغيل.
-     حكمه على عمل الشركة مستقل عن مخرج أي موظف، فلا يجوز أن يسقط بفشل نداء غيره.
+     حكمه على عمل الشركة مستقل عن مخرج أي موظف، فلا يسقط بفشل نداء غيره.
      يقرأ المهام المفتوحة وأدوار الموظفين، ويُسند مهمة قائمة إلى الأنسب، ولا يخترع مهمة، وإن لم يجد قال ذلك. */
   let assignment = null;
   try {
@@ -567,23 +726,47 @@ async function main() {
   console.log('مخرج ' + IDEAS_EMP.id + ': نموذج ' + ideas.model + ' · finishReason=' + (ideas.finish || '—') +
     ' · ' + ideas.text.length + ' حرفًا · ' + ideas.text.split(/\n\s*\n/).length + ' فقرة · ok');
 
-  /* 3) بولتكس يراجع — نداء مستقل تمامًا عن الإسناد وعن الكتابة: فشل المراجعة لا يُسقط الإسناد */
+  /* 3) السيد حازم يراجع — نداء مستقل تمامًا عن الإسناد: فشل المراجعة لا يُسقط الإسناد */
   let review = null;
   try {
-    review = await generate(reviewSystemPrompt(empQuality), reviewUserPrompt(ctx, ideasTitle, ideas.text, date));
-    console.log('مخرج ' + QUALITY_EMP.id + ': نموذج ' + review.model + ' · ' + review.text.length + ' حرفًا · ok');
+    review = await generate(reviewSystemPrompt(empReviewer), reviewUserPrompt(ctx, ideasTitle, ideas.text, date));
+    console.log('مخرج ' + REVIEWER.id + ': نموذج ' + review.model + ' · ' + review.text.length + ' حرفًا · ok');
   } catch (e) {
     // المخرج الأول موجود: نكتبه، ونسجّل أن المراجعة لم تتم
     await recordFailure(token, e, 'quality', nowIso, runId, assignment);
     console.log('تعذّرت المراجعة: ' + e.message + ' — سيُكتب مخرج ' + IDEAS_EMP.id + ' وحده.');
   }
 
-  /* 4) مستند العمل الخام تحت reports — المسار الذي تسمح به القواعد الحالية للأتمتة.
+  /* 4) قدرة مدير واحدة في اليوم — نداء واحد، وفشلها لا يمسّ ما قبلها */
+  let director = null;
+  const capKind = capabilityOf(date);
+  try {
+    director = await runDirectorCapability({ kind: capKind, tasks: tasks, date: date, now: now, nowIso: nowIso,
+      ideas: ideas, ideasTitle: ideasTitle, review: review });
+    if (director) {
+      console.log('قدرة المدير اليوم: ' + director.kind + ' · نموذج ' + director.model + ' · ' +
+        (director.kind === 'comment' ? director.comment.text.length + ' حرفًا'
+          : director.kind === 'problem' ? 'مهمة ' + director.problem.taskId + ' · ' + director.problem.severity
+          : director.kind === 'nomination' ? director.nomination.employeeId
+          : director.summary.text.length + ' حرفًا'));
+    } else {
+      console.log('قدرة المدير اليوم: ' + capKind + ' — لا دليل يستدعيها، ولم يُكتب شيء.');
+    }
+  } catch (e) {
+    console.log('تعذّرت قدرة المدير (' + capKind + ') ولن تُسقط التشغيل: ' + String(e.message).slice(0, 160));
+  }
+
+  /* 5) مستند العمل الخام تحت reports — المسار الذي تسمح به القواعد الحالية للأتمتة.
      التطبيق يقرأه ويُحوّله إلى مهمة حقيقية بصلاحيات المالك، فيصل المخرج إلى الشاشة. */
   const workDoc = {
     date: date, runId: runId, at: nowIso, company: COMPANY, source: 'ai_employee', ok: true,
     model: ideas.model, reviewModel: review ? review.model : null,
     assignment: assignment,
+    director: director,
+    /* بولتكس موظف قائم ويمكن إسناد مهامه، لكنه لا يُنتج شيئًا في التشغيل الآلي:
+       التطبيق يعرضه بهذه الحالة بدل فراغ يُقرأ كأنه يعمل. */
+    inactiveEmployees: [{ id: QUALITY_EMP.id, name: QUALITY_EMP.name,
+      reason: 'ليس المراجع الآلي — لا مخرج آلي منه حتى تُسند إليه مهمة' }],
     privacy: { redactions: PRIVACY.redactions, withheld: PRIVACY.withheld,
       note: 'حُجب قبل الإرسال: الأسماء والبريد والهاتف والروابط والمفاتيح وكلمات السر. المهام والمشاريع السرّية تُرسل كملخص بلا تفاصيل.' },
     entries: [{
@@ -593,7 +776,7 @@ async function main() {
   };
   if (review) {
     workDoc.entries.push({
-      employeeId: QUALITY_EMP.id, employeeName: QUALITY_EMP.name, role: 'review',
+      employeeId: REVIEWER.id, employeeName: REVIEWER.name, role: 'review',
       topic: 'مراجعة: ' + ideasTitle, model: review.model, text: review.text, at: nowIso, atText: stamp(now)
     });
   }
@@ -652,9 +835,9 @@ async function main() {
     const reviewTask = baseTask({
       id: reviewTaskId,
       title: 'مراجعة جودة: ' + ideasTitle,
-      description: 'مراجعة آلية كتبها ' + QUALITY_EMP.name + ' بنموذج ' + review.model + ' في ' + stamp(now) + ' على مخرج المهمة ' + ideasTaskId + '.',
-      assigneeId: QUALITY_EMP.id,
-      createdByName: QUALITY_EMP.name,
+      description: 'مراجعة آلية كتبها ' + REVIEWER.name + ' بنموذج ' + review.model + ' في ' + stamp(now) + ' على مخرج المهمة ' + ideasTaskId + '.',
+      assigneeId: REVIEWER.id,
+      createdByName: REVIEWER.name,
       now: nowIso, date: date,
       expectedDeliverables: 'حكم مكتوب على مخرج ' + IDEAS_EMP.name + ' قبل وصوله للمالك.',
       deliverables: [{
@@ -662,23 +845,23 @@ async function main() {
         name: 'مراجعة جودة — نموذج ' + review.model,
         url: '',
         note: 'النص الكامل في التعليق. المخرج المراجَع: ' + ideasTaskId + '.',
-        ts: nowIso, byName: QUALITY_EMP.name
+        ts: nowIso, byName: REVIEWER.name
       }],
-      comments: [{ id: 'cmt-' + runId + '-review', byName: QUALITY_EMP.name, text: review.text, ts: nowIso }],
+      comments: [{ id: 'cmt-' + runId + '-review', byName: REVIEWER.name, text: review.text, ts: nowIso }],
       evidence: [{
         id: 'ev-' + runId + '-review',
         text: 'مراجعة نصّية من نموذج ' + review.model + ' على مخرج ' + IDEAS_EMP.name + ' (' + ideasTaskId + '). لم يمرّ على أي مصدر خارجي.',
-        link: '', ts: nowIso, byName: QUALITY_EMP.name
+        link: '', ts: nowIso, byName: REVIEWER.name
       }],
       history: [
-        { ts: nowIso, by: QUALITY_EMP.name, action: 'أنشأ المهمة وسلّم المراجعة', note: 'نموذج ' + review.model },
+        { ts: nowIso, by: REVIEWER.name, action: 'أنشأ المهمة وسلّم المراجعة', note: 'نموذج ' + review.model },
         { ts: nowIso, by: 'النظام', action: 'رفع المراجعة للمالك', note: 'مراجعة نموذج — الاعتماد للمالك وحده' }
       ],
       aiModel: review.model, runId: runId
     });
     docs.push(['companies/' + COMPANY + '/tasks/' + reviewTaskId, reviewTask]);
     docs.push(['companies/' + COMPANY + '/activity/act-' + runId + '-2', activityDoc({
-      id: 'act-' + runId + '-2', now: nowIso, actorName: QUALITY_EMP.name,
+      id: 'act-' + runId + '-2', now: nowIso, actorName: REVIEWER.name,
       action: 'راجع مخرجًا آليًا', entityId: reviewTaskId,
       detail: ideasTitle + ' — نموذج ' + review.model
     })]);
@@ -719,7 +902,7 @@ async function recordFailure(token, e, stage, nowIso, runId, assignment) {
   const doc = problemDoc({
     id: 'PRB-' + runId + '-' + stage,
     title: title,
-    employeeId: stage === 'ideas' ? IDEAS_EMP.id : QUALITY_EMP.id,
+    employeeId: stage === 'ideas' ? IDEAS_EMP.id : REVIEWER.id,
     severity: quota ? 'medium' : 'high',
     now: nowIso,
     cause: (quota ? 'تجاوز حد الطلبات المجاني على Gemini API. ' : 'خطأ من واجهة النموذج. ') + 'الرسالة: ' + String(e.message).slice(0, 400),
@@ -727,7 +910,7 @@ async function recordFailure(token, e, stage, nowIso, runId, assignment) {
     solution: quota
       ? 'الحد المجاني يُصفَّر عند منتصف الليل بتوقيت المحيط الهادئ. التشغيل القادم غدًا 09:00 القاهرة. لو تكرر النفاد، راجع حد المشروع في AI Studio.'
       : 'راجع سجل تشغيل GitHub Actions لهذا اليوم لمعرفة رمز الخطأ الكامل.',
-    description: 'تشغيل ' + runId + ' توقف في مرحلة: ' + (stage === 'ideas' ? IDEAS_EMP.name + ' (الأفكار)' : QUALITY_EMP.name + ' (المراجعة)') + '. ' + String(e.message).slice(0, 600)
+    description: 'تشغيل ' + runId + ' توقف في مرحلة: ' + (stage === 'ideas' ? IDEAS_EMP.name + ' (الأفكار)' : REVIEWER.name + ' (المراجعة)') + '. ' + String(e.message).slice(0, 600)
   });
   if (DRY) { console.log('(dry-run) كانت ستُسجَّل مشكلة: ' + title + ' — ' + e.message); return; }
   /* لا مخرج اليوم: نكتب مستند العمل بحالة فشل صريحة، فيقوله التطبيق بدل أن يعرض فراغًا */
@@ -748,7 +931,7 @@ async function recordFailure(token, e, stage, nowIso, runId, assignment) {
         source: 'ai_employee', ok: false, quota: quota, stage: stage,
         employeeId: IDEAS_EMP.id, employeeName: IDEAS_EMP.name, model: MODEL,
         error: String(e.message).slice(0, 400), entries: [],
-        /* إسناد حازم يُحفظ مع حالة الفشل: قراره تمّ فعلًا ولا يُفقد لأن موظفة أخرى فشلت */
+        /* قرار الإسناد تمّ فعلًا قبل هذا النداء، فلا يُفقد لأن موظفة أخرى فشلت */
         assignment: assignment || null
       });
       console.log('كُتب مستند العمل بحالة فشل صريحة تحت reports.');
@@ -777,4 +960,4 @@ if (process.env.NX_LIB_ONLY !== '1') {
   });
 }
 
-export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, reviewSystemPrompt, reviewUserPrompt, generate, companyContext, dayKey, redactText, isConfidential, redactNames, IDEAS_EMP, QUALITY_EMP };
+export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, reviewSystemPrompt, reviewUserPrompt, generate, companyContext, dayKey, redactText, isConfidential, redactNames, REVIEWER, IDEAS_EMP, QUALITY_EMP, capabilityOf, problemCandidate, promotionCandidate, weekFacts };
