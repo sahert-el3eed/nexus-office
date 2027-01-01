@@ -270,11 +270,15 @@ NX.register('employee', {
 
     html += '<div class="grid g2 mt">' +
       '<div class="card"><div class="card-h"><h3>سجل الخبرة XP</h3></div>' +
-      (tx.length ? '<table class="tbl"><thead><tr><th>التاريخ</th><th>السبب</th><th>الدليل</th><th>النقاط</th></tr></thead><tbody>' +
+      (tx.length ? '<table class="tbl"><thead><tr><th>التاريخ</th><th>السبب</th><th>المصدر</th><th>الدليل</th><th>النقاط</th></tr></thead><tbody>' +
         tx.map(function (t) {
+          const src = t.source === 'ai_work'
+            ? 'عمل موثّق آليًا'
+            : (t.awardedBy ? ('يدوي — ' + NX.esc(t.awardedBy)) : 'يدوي');
           return '<tr><td class="small">' + NX.fmtDate(t.ts) + '</td><td class="small">' + NX.esc(t.reason) + '</td>' +
+            '<td class="small">' + src + '</td>' +
             '<td class="small mono">' + NX.esc(t.evidenceRef || '—') + '</td><td class="num"><strong>+' + t.amount + '</strong></td></tr>';
-        }).join('') + '</tbody></table>' : NX.empty('لا خبرة بعد')) + '</div>' +
+        }).join('') + '</tbody></table>' : NX.empty('لا خبرة بعد — تُمنح فقط على مخرج مسجَّل فعليًا')) + '</div>' +
       '<div class="card"><div class="card-h"><h3>التقييمات وخطط التطوير</h3></div>' +
       (evals.length ? evals.map(function (v) {
         return '<div class="stat-line"><span>' + NX.esc(NX.monthLabel(v.month)) + '</span><strong>' + v.total + ' / 100</strong></div>';
@@ -289,6 +293,59 @@ NX.register('employee', {
       }).join('') : '') +
       '<div class="divider"></div><div class="small muted">مساهمات في ذكاء الشركة: ' + kb.length + '</div>' +
       '</div></div>';
+
+    /* ===== كل ما أنتجه هذا الموظف، بنصه الكامل ===== */
+    const produced = tasks.filter(function (t) { return t.aiRunId && (t.comments || []).length; })
+      .sort(function (a, b) { return String(b.aiRunId).localeCompare(String(a.aiRunId)); });
+    html += '<div class="card mt"><div class="card-h"><h3>المخرجات المسلَّمة</h3><div class="spacer"></div>' +
+      '<span class="xs muted">' + produced.length + ' مخرجًا مسجَّلًا بنصّه</span></div>' +
+      (produced.length ? produced.map(function (t) {
+        const c = (t.comments || [])[0] || {};
+        const body = String(c.text || '');
+        const isRev = /مراجعة/.test(t.title || '');
+        return '<details class="dlv"><summary><span class="badge-i ' + (isRev ? 'b-under_review' : 'b-completed') + '">' +
+          (isRev ? 'مراجعة' : 'مخرج') + '</span> <strong>' + NX.esc(t.title) + '</strong>' +
+          '<span class="xs muted"> · ' + NX.fmtDate(c.ts || t.createdAt) + ' · ' + body.length + ' حرفًا</span></summary>' +
+          '<div class="dlv-body">' + NX.nl2br(NX.esc(body)) + '</div>' +
+          '<div class="xs muted">مهمة ' + NX.esc(t.id) + ' · نموذج ' + NX.esc(t.aiModel || '—') + ' · تشغيل ' + NX.esc(t.aiRunId || '—') + '</div>' +
+          '<button class="btn sm mt-s" data-act="openTask" data-id="' + NX.attr(t.id) + '">فتح المهمة</button>' +
+          '</details>';
+      }).join('') : NX.empty('لم يُسلّم هذا الموظف أي مخرج بعد — ولا تُنسب إليه مخرجات لم يكتبها')) + '</div>';
+
+    /* ===== تقييمات المدير الإداري عليه: تعليقات ومشكلات وترشيحات ===== */
+    const assess = [];
+    tasks.forEach(function (t) {
+      (t.comments || []).forEach(function (c) {
+        if (c.aiDirector) assess.push({ ts: c.ts, kind: 'تعليق المدير', text: c.text, taskId: t.id, cls: 'b-in_progress' });
+      });
+      (t.reviews || []).forEach(function (r) {
+        assess.push({ ts: r.ts, kind: 'مراجعة', text: r.text || r.note || '', taskId: t.id, cls: 'b-under_review' });
+      });
+    });
+    (NX.state.problems || []).forEach(function (pr) {
+      if (pr.employeeId === e.id) assess.push({ ts: pr.ts, kind: 'مشكلة مفتوحة', text: pr.title + ' — ' + (pr.cause || ''), taskId: pr.taskId || '', cls: 'b-critical' });
+    });
+    (NX.state.approvals || []).forEach(function (a) {
+      if (a.type === 'nomination' && a.employeeId === e.id) {
+        assess.push({ ts: a.ts, kind: 'ترشيح ترقية', text: a.reason || '', taskId: '', cls: 'b-completed',
+          extra: 'خبرة وقت الترشيح: ' + (a.xpAt || 0) + ' XP · ' +
+            (a.status === 'pending' ? 'بانتظار قرار المالك' : a.status === 'approved' ? 'اعتمده المالك' : 'رفضه المالك') });
+      }
+    });
+    const skipped = (NX.state.director || {}).lastNominationSkipped;
+    if (skipped && skipped.employeeId === e.id) {
+      assess.push({ ts: skipped.at, kind: 'ترشيح لم يُعرض', text: skipped.reason, taskId: '', cls: 'b-critical' });
+    }
+    assess.sort(function (a, b) { return String(b.ts || '').localeCompare(String(a.ts || '')); });
+    html += '<div class="card mt"><div class="card-h"><h3>تقييمات المدير الإداري</h3><div class="spacer"></div>' +
+      '<span class="xs muted">' + assess.length + ' مدخلًا</span></div>' +
+      '<div class="note small">هذه كلمات المدير الآلي وملاحظاته، وليست قرارات. القرار النهائي بيد المالك وحده.</div>' +
+      (assess.length ? '<div class="tl mt-s">' + assess.slice(0, 20).map(function (a) {
+        return '<div class="tl-item"><div class="tl-t"><span class="badge-i ' + a.cls + '">' + NX.esc(a.kind) + '</span> ' +
+          NX.nl2br(NX.esc(String(a.text || '').slice(0, 400))) + '</div>' +
+          '<div class="tl-m">' + NX.fmtDate(a.ts) + (a.taskId ? ' · مهمة ' + NX.esc(a.taskId) : '') +
+          (a.extra ? ' · ' + NX.esc(a.extra) : '') + '</div></div>';
+      }).join('') + '</div>' : NX.empty('لا تقييمات من المدير بعد')) + '</div>';
 
     return html;
   }
