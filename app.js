@@ -15,7 +15,7 @@ NX.NAV = [
     ['tasks', 'المهام', 'list'],
     ['projects', 'المشاريع', 'layers'],
     ['chat', 'الدردشة الداخلية', 'mail'],
-    ['meetings_none', '', '']
+    ['meetings', 'الاجتماعات', 'clock']
   ]},
   { group: 'الأداء والتطوير', items: [
     ['xp', 'الخبرة والترقيات', 'trend'],

@@ -553,3 +553,9 @@ p{margin:0 0 8px}
 .room-dots { display:flex; gap:4px; margin-top:4px }
 .rdot { width:6px; height:6px; border-radius:50%; background:var(--green) }
 .rdot.busy { background:var(--amber) }
+
+/* ===== الاجتماعات ===== */
+.mt-line { font-size:12.5px; line-height:1.9; padding:7px 10px; border-radius:8px; background:var(--surface-2); margin-bottom:6px; overflow-wrap:anywhere }
+.chk-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:6px }
+@media (min-width:640px){ .chk-grid{ grid-template-columns:repeat(3,1fr) } }
+.chk { font-size:12.5px; display:flex; align-items:center; gap:6px }

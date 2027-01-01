@@ -278,3 +278,124 @@ NX.ideaEvalForm = function (ideaId) {
 };
 
 NX.act.evaluateIdea = function (d) { NX.closeModal(); NX.ideaEvalForm(d.id); };
+
+/* ============================ الاجتماعات ============================ */
+NX.SIM_LABEL = 'محاكاة — ليست محادثة نموذج ولا تفكيرًا حقيقيًا';
+
+NX.register('meetings', {
+  title: 'الاجتماعات',
+  render: function () {
+    const list = (NX.state.meetings || []).slice().sort(function (a, b) { return String(b.ts || '').localeCompare(String(a.ts || '')); });
+    let html = '<div class="page-head"><div><h1>قاعة الاجتماعات</h1>' +
+      '<div class="sub">' + list.length + ' اجتماعًا مسجّلًا · المحاكاة موسومة دائمًا ولا تُقدَّم كتفكير حقيقي</div></div>' +
+      '<div class="spacer"></div><button class="btn primary" data-act="newMeeting">+ اجتماع</button></div>';
+
+    html += '<div class="note mb"><strong>وضع المحاكاة صريح.</strong> زر «محاكاة نقاش» يبني نصًّا من سجلات الشركة الفعلية: مهمة كل مشارك المفتوحة ودوره ومستواه. لا يكتبه نموذج، ولا يُقدَّم كرأي مستقل، وكل سطر يحمل الوسم «' + NX.esc(NX.SIM_LABEL) + '». الاجتماع الحقيقي يكتبه المالك أو المدير بيده.</div>';
+
+    html += (list.length ? list.map(function (m) {
+      const parts = (m.participantIds || []).map(function (id) { const e = NX.personById(id); return e ? e.name : id; });
+      const isSim = m.mode === 'simulation';
+      return '<div class="card mb"><div class="card-h"><h3>' + NX.esc(m.topic) + '</h3><div class="spacer"></div>' +
+        '<span class="badge-i ' + (isSim ? 'b-violet' : 'b-normal') + '">' + (isSim ? 'محاكاة' : 'مسجّل يدويًا') + '</span></div>' +
+        '<div class="xs muted">' + NX.fmtDateTime(m.ts) + ' · ' + (parts.length ? parts.join('، ') : 'بلا مشاركين') + '</div>' +
+        (m.agenda ? '<div class="small mt-s"><strong>جدول الأعمال:</strong> ' + NX.nl2br(NX.esc(m.agenda)) + '</div>' : '') +
+        ((m.lines || []).length ? '<div class="mt-s">' + m.lines.map(function (l) {
+          return '<div class="mt-line"><strong>' + NX.esc(l.by) + ':</strong> ' + NX.nl2br(NX.esc(l.text)) + '</div>';
+        }).join('') + '</div>' : '') +
+        (m.notes ? '<div class="note small mt-s"><strong>ملاحظات:</strong> ' + NX.nl2br(NX.esc(m.notes)) + '</div>' : '') +
+        '<div class="row mt-s"><button class="btn sm" data-act="meetingSim" data-id="' + NX.attr(m.id) + '">محاكاة نقاش</button>' +
+        '<button class="btn sm" data-act="meetingNotes" data-id="' + NX.attr(m.id) + '">ملاحظات</button>' +
+        '<button class="btn sm" data-act="meetingFollowUp" data-id="' + NX.attr(m.id) + '">مهمة متابعة</button></div></div>';
+    }).join('') : NX.empty('لا اجتماعات مسجّلة بعد — لا يُنشأ اجتماع وهمي لعرض الشاشة')) + '</div>';
+    return html;
+  }
+});
+
+NX.act.newMeeting = function () {
+  NX.modal({
+    title: 'اجتماع جديد',
+    body: '<div class="form"><div class="field"><label>الموضوع</label><input id="mtTopic" placeholder="مثال: مراجعة مخرجات الأسبوع"></div>' +
+      '<div class="field"><label>جدول الأعمال</label><textarea id="mtAgenda" rows="3"></textarea></div>' +
+      '<div class="field"><label>المشاركون</label><div class="chk-grid">' +
+      NX.state.employees.map(function (e) {
+        return '<label class="chk"><input type="checkbox" value="' + NX.attr(e.id) + '" data-mtp="1"> ' + NX.esc(e.name) + '</label>';
+      }).join('') + '</div></div></div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="mtSave" type="button">إنشاء</button>',
+    onMount: function (w) {
+      w.querySelector('#mtSave').addEventListener('click', function () {
+        const topic = w.querySelector('#mtTopic').value.trim();
+        if (!topic) { NX.toast('الموضوع مطلوب', 'err'); return; }
+        const ids = Array.prototype.map.call(w.querySelectorAll('[data-mtp]:checked'), function (x) { return x.value; });
+        const m = { id: NX.uid('mtg'), topic: topic, agenda: w.querySelector('#mtAgenda').value.trim(), participantIds: ids, lines: [], notes: '', mode: 'manual', ts: NX.now(), by: NX.actorName() };
+        NX.state.meetings.unshift(m);
+        NX.log('أنشأ اجتماعًا', 'meeting', m.id, topic);
+        NX.save(); NX.closeModal(); NX.go('meetings'); NX.toast('أُنشئ الاجتماع', 'ok');
+      });
+    }
+  });
+};
+
+/* المحاكاة: نص مبني من سجلات حقيقية، موسوم بأنه محاكاة، ولا يُنسب لنموذج */
+NX.act.meetingSim = function (d) {
+  const m = (NX.state.meetings || []).filter(function (x) { return x.id === d.id; })[0];
+  if (!m) return;
+  const ids = (m.participantIds && m.participantIds.length) ? m.participantIds : NX.state.employees.map(function (e) { return e.id; });
+  m.lines = ids.map(function (id) {
+    const e = NX.personById(id);
+    if (!e) return null;
+    const open = (NX.state.tasks || []).filter(function (t) { return t.assigneeId === id && t.status !== 'completed' && t.status !== 'canceled'; });
+    const xp = NX.empXp(id);
+    const l = NX.levelInfo(xp);
+    const head = (e.name || id) + ' (' + (e.position || '') + ' · L' + l.level + ')';
+    const body = open.length
+      ? 'لديّ ' + open.length + ' مهمة مفتوحة: ' + open.slice(0, 2).map(function (t) { return t.title; }).join('، ') + '.'
+      : 'لا مهمة مفتوحة مسندة إليّ الآن.';
+    return { by: head, text: '[' + NX.SIM_LABEL + '] ' + body };
+  }).filter(Boolean);
+  m.mode = 'simulation';
+  m.simAt = NX.now();
+  NX.log('شغّل محاكاة نقاش', 'meeting', m.id, m.topic);
+  NX.save(); NX.go('meetings');
+  NX.toast('محاكاة مبنية من السجلات — موسومة كمحاكاة', 'ok');
+};
+
+NX.act.meetingNotes = function (d) {
+  const m = (NX.state.meetings || []).filter(function (x) { return x.id === d.id; })[0];
+  if (!m) return;
+  NX.modal({
+    title: 'ملاحظات الاجتماع',
+    body: '<div class="field"><label>ما اتُّفق عليه</label><textarea id="mtNotes" rows="5">' + NX.esc(m.notes || '') + '</textarea></div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="mtNSave" type="button">حفظ</button>',
+    onMount: function (w) {
+      w.querySelector('#mtNSave').addEventListener('click', function () {
+        m.notes = w.querySelector('#mtNotes').value.trim();
+        m.notesAt = NX.now();
+        NX.log('كتب ملاحظات اجتماع', 'meeting', m.id, m.topic);
+        NX.save(); NX.closeModal(); NX.go('meetings'); NX.toast('حُفظت الملاحظات', 'ok');
+      });
+    }
+  });
+};
+
+NX.act.meetingFollowUp = function (d) {
+  const m = (NX.state.meetings || []).filter(function (x) { return x.id === d.id; })[0];
+  if (!m) return;
+  const ids = m.participantIds || [];
+  NX.modal({
+    title: 'مهمة متابعة من الاجتماع',
+    body: '<div class="form"><div class="field"><label>العنوان</label><input id="fuT" value="' + NX.attr('متابعة: ' + m.topic) + '"></div>' +
+      '<div class="field"><label>الموظف</label><select id="fuEmp">' + NX.empOptions(ids[0] || '') + '</select></div></div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="fuSave" type="button">إنشاء المهمة</button>',
+    onMount: function (w) {
+      w.querySelector('#fuSave').addEventListener('click', function () {
+        const title = w.querySelector('#fuT').value.trim();
+        const empId = w.querySelector('#fuEmp').value;
+        if (!title || !empId) { NX.toast('العنوان والموظف مطلوبان', 'err'); return; }
+        const t = { id: NX.uid('TSK'), title: title, description: 'متابعة من اجتماع: ' + m.topic, assigneeId: empId, status: 'assigned', priority: 'medium', progress: 0, createdAt: NX.now(), comments: [], history: [], sourceMeeting: m.id };
+        NX.state.tasks.unshift(t);
+        NX.log('أنشأ مهمة متابعة من اجتماع', 'task', t.id, title);
+        NX.save(); NX.closeModal(); NX.go('tasks'); NX.toast('أُنشئت المهمة', 'ok');
+      });
+    }
+  });
+};
