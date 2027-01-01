@@ -39,6 +39,35 @@ NX.register('hr', {
           '<div class="small mt-s">' + NX.nl2br(p.details || '') + '</div></div>';
       }).join('') : NX.empty('لا خطط تطوير بعد')) + '</div></div>';
 
+    /* مرشحون للترقية: من الخبرة الموثّقة فقط، والقرار عند المالك في شاشة الموافقات */
+    const noms = (NX.state.approvals || []).filter(function (a) { return a.type === 'nomination'; });
+    const cands = NX.state.employees.map(function (e) {
+      const xp = NX.empXp(e.id);
+      const l = NX.levelInfo(xp);
+      const pending = noms.filter(function (a) { return a.employeeId === e.id && a.status === 'pending'; })[0];
+      const rejected = (NX.state.director || {}).rejectedNominations || {};
+      const near = l.next ? Math.round(((xp - l.minXp) / Math.max(1, (l.next.minXp - l.minXp))) * 100) : 100;
+      return { e: e, xp: xp, l: l, pending: pending, rejected: rejected[e.id], near: near };
+    }).filter(function (c) { return c.pending || c.xp > 0; })
+      .sort(function (a, b) { return (b.pending ? 1 : 0) - (a.pending ? 1 : 0) || b.xp - a.xp; });
+
+    html += '<div class="card mt"><div class="card-h"><h3>مرشحون للترقية</h3><div class="spacer"></div>' +
+      '<span class="xs muted">من الخبرة الموثّقة — لا ترقية بلا موافقتك</span></div>' +
+      (cands.length ? '<table class="tbl tbl-cards"><thead><tr><th>الموظف</th><th>الخبرة</th><th>المستوى</th><th>تقدّم للمستوى التالي</th><th>الترشيح</th><th></th></tr></thead><tbody>' +
+        cands.map(function (c) {
+          const st = c.pending ? '<span class="badge-i b-under_review">بانتظار قرارك</span>'
+            : (c.rejected ? '<span class="badge-i b-critical">رُفض في ' + NX.esc(c.rejected) + '</span>' : '<span class="badge-i b-normal">لم يُرشَّح بعد</span>');
+          return '<tr>' +
+            '<td class="t-title">' + NX.personCell(c.e) + '</td>' +
+            '<td class="num" data-l="الخبرة">' + c.xp + ' XP</td>' +
+            '<td data-l="المستوى">L' + c.l.level + ' · ' + NX.esc(c.l.name) + '</td>' +
+            '<td data-l="التقدّم">' + (c.l.next ? (c.near + '% · باقٍ ' + c.l.xpToNext + ' XP') : 'أعلى مستوى') + '</td>' +
+            '<td data-l="الترشيح">' + st + '</td>' +
+            '<td data-l="">' + (c.pending ? '<button class="btn sm" data-act="go" data-screen="approvals">القرار</button>' : '<button class="btn sm" data-act="openEmp" data-id="' + NX.attr(c.e.id) + '">الملف</button>') + '</td></tr>';
+        }).join('') + '</tbody></table>'
+        : NX.empty('لا أحد لديه خبرة موثّقة بعد — لا يُرشَّح أحد على صفر')) +
+      '<div class="note small mt-s">الترشيح يأتي من المدير الإداري في التشغيل اليومي، ويظهر هنا وفي شاشة الموافقات. موافقتك تُسجَّل باسمك، ويمكنها تغيير المسمّى الوظيفي. المستوى نفسه محسوب من الخبرة ولا يُمنح بقرار.</div></div>';
+
     html += '<div class="card mt"><div class="card-h"><h3>لوحة تطوير الفريق</h3></div>' +
       '<table class="tbl"><thead><tr><th>الموظف</th><th>المستوى</th><th>XP</th><th>آخر تقييم</th><th>خطط التطوير</th><th>ملاحظات</th></tr></thead><tbody>' +
       NX.state.employees.map(function (e) {

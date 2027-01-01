@@ -56,16 +56,53 @@ NX.register('approvals', {
 });
 
 /* قرار على ترشيح المدير: فعل صريح من المالك، ولا يغيّر خبرة ولا دورًا */
+/* الموافقة على ترشيح: تُطبَّق فقط إن قرّر المالك. المستوى محسوب من XP ولا يُمنح بقرار،
+   وأي تغيير في المسمّى يكتبه المالك هنا ويُسجَّل في سجل النشاط باسمه. */
 NX.act.decideNomination = function (d) {
   const a = NX.state.approvals.filter(function (x) { return x.id === d.id; })[0];
   if (!a) return;
-  const decision = d.d === 'approved' ? 'approved' : 'rejected';
+  if (d.d === 'approved') {
+    const e = NX.personById(a.employeeId);
+    NX.modal({
+      title: 'موافقتك على الترشيح — ' + (e ? e.name : ''),
+      body: '<div class="kv"><dt>الموظف</dt><dd>' + NX.esc(e ? e.name : '—') + '</dd>' +
+        '<dt>الخبرة الموثّقة</dt><dd>' + (a.xpAt || NX.empXp(a.employeeId)) + ' XP</dd>' +
+        '<dt>المستوى الآن</dt><dd>L' + NX.levelInfo(NX.empXp(a.employeeId)).level + ' — ' + NX.esc(NX.levelInfo(NX.empXp(a.employeeId)).name) + '</dd>' +
+        '<dt>سبب الترشيح</dt><dd>' + NX.esc(a.reason || '—') + '</dd></div>' +
+        '<div class="note small mt-s">المستوى يُحسب من الخبرة الموثّقة ولا يُمنح بقرار. موافقتك تسجّل القرار، ويمكنها تغيير المسمّى الوظيفي إن كتبته.</div>' +
+        '<div class="field mt-s"><label>المسمّى الوظيفي الجديد (اختياري)</label><input id="nomTitle" placeholder="' + NX.attr(e ? e.position : '') + '"></div>',
+      footer: '<button class="btn" data-close="1" type="button">إلغاء</button>' +
+        '<button class="btn ok" id="nomOk" type="button">أوافق وأسجّل</button>'
+    });
+    const ok = document.getElementById('nomOk');
+    if (ok) ok.onclick = function () {
+      const t = document.getElementById('nomTitle');
+      const title = t ? String(t.value || '').trim() : '';
+      NX.closeModal && NX.closeModal();
+      NX.applyNomination(a, 'approved', title);
+    };
+    return;
+  }
+  NX.applyNomination(a, 'rejected', '');
+};
+
+NX.applyNomination = function (a, decision, newTitle) {
+  if (!a) return;
+  const e = NX.personById(a.employeeId);
   a.status = decision;
   a.decision = decision;
   a.decidedAt = NX.now();
   a.decisionNote = decision === 'approved' ? 'وافق المالك على الترشيح' : 'رفض المالك الترشيح';
   a.decidedBy = NX.actorName();
   NX.state.director = NX.state.director || {};
+  if (decision === 'approved' && newTitle && e) {
+    a.titleBefore = e.position || '';
+    a.titleAfter = newTitle;
+    e.position = newTitle;
+    e.updatedAt = NX.now();
+    NX.log('غيّر المسمّى الوظيفي بعد موافقة', 'employee', e.id, a.titleBefore + ' ← ' + newTitle);
+    a.history = (a.history || []).concat([{ ts: NX.now(), by: NX.actorName(), action: 'المسمّى: ' + newTitle }]);
+  }
   if (decision === 'rejected') {
     NX.state.director.rejectedNominations = NX.state.director.rejectedNominations || {};
     NX.state.director.rejectedNominations[a.employeeId] = NX.store.cairoDay ? NX.store.cairoDay() : NX.now().slice(0, 10);
@@ -73,7 +110,9 @@ NX.act.decideNomination = function (d) {
   a.history = (a.history || []).concat([{ ts: NX.now(), by: NX.actorName(), action: a.decisionNote }]);
   NX.log(decision === 'approved' ? 'وافق على ترشيح' : 'رفض ترشيح', 'approval', a.id, a.title);
   NX.save();
-  NX.toast(decision === 'approved' ? 'سُجّل موافقتك — لم تُغيّر الخبرة أو الدور تلقائيًا' : 'سُجّل الرفض ولن يُعاد الترشيح نفسه', 'ok');
+  NX.toast(decision === 'approved'
+    ? (newTitle ? 'سُجّل قرارك وتغيّر المسمّى إلى: ' + newTitle : 'سُجّل قرارك — المستوى يبقى محسوبًا من الخبرة')
+    : 'سُجّل الرفض ولن يُعاد الترشيح نفسه', 'ok');
   NX.go(NX.ui.screen);
 };
 
