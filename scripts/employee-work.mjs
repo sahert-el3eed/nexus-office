@@ -128,10 +128,8 @@ async function writeDoc(token, path, obj) {
 
 /* ---------- الموظفتان: تعليماتهما تُقرأ من data.js نفسه، لا نسخة ثانية ---------- */
 const IDEAS_EMP = { id: 'EMP-01', name: 'أم خالد' };
-/* بولتكس موظف قائم ويبقى في السجل وقابلًا للإسناد، لكنه لم يعد هو من يراجع المخرج اليومي. */
+/* بولتكس هو من يراجع المخرج اليومي. المدير (DIR-01) يُسند فقط، ومراجعة بولتكس تبقى مراجعة نموذج لا اعتمادًا. */
 const QUALITY_EMP = { id: 'EMP-11', name: 'بولتكس' };
-/* المدير هو من يراجع المخرج الآن — بدور المدير نفسه، ومراجعته تبقى مراجعة نموذج لا اعتمادًا. */
-const REVIEWER = { id: 'DIR-01', name: 'السيد حازم' };
 
 async function employeeBrief(id) {
   try {
@@ -490,7 +488,7 @@ async function main() {
     ' — مهام مسجّلة: ' + tasks.length + '، مشاريع: ' + projects.length);
 
   const empIdeas = await employeeBrief(IDEAS_EMP.id);
-  const empReviewer = await employeeBrief(REVIEWER.id);
+  const empQuality = await employeeBrief(QUALITY_EMP.id);
   const ctx = companyContext(state, IDEAS_EMP.name);
 
   const openMine = focusTasksOf(tasks);
@@ -504,32 +502,9 @@ async function main() {
   console.log('النموذج: ' + MODEL + (FALLBACK_MODEL ? ' (بديل: ' + FALLBACK_MODEL + ')' : '') + ' | مفتاح مضبوط: ' + (GEMINI_KEY ? 'نعم' : 'لا'));
   if (DRY) console.log('وضع التجربة (--dry-run): لن تُكتب أي مستندات في Firestore.');
 
-  /* 1) أم خالد تكتب */
-  let ideas;
-  try {
-    ideas = await generate(ideasSystemPrompt(empIdeas), ideasUserPrompt(ctx, date, focusTask, Math.max(0, openMine.length - 1)));
-  } catch (e) {
-    await recordFailure(token, e, 'ideas', nowIso, runId);
-    if (e.name === 'QuotaError') { console.log('QUOTA: نفد الحد المجاني — سُجّلت مشكلة في التطبيق ولم يُكتب أي مخرج.'); process.exit(0); }
-    throw e;
-  }
-  /* المستودع عام وسجل Actions عام: لا يُطبع أي نص من مخرج الموظف — أطوال ومعرّفات ونموذج فقط. */
-  console.log('مخرج ' + IDEAS_EMP.id + ': نموذج ' + ideas.model + ' · finishReason=' + (ideas.finish || '—') +
-    ' · ' + ideas.text.length + ' حرفًا · ' + ideas.text.split(/\n\s*\n/).length + ' فقرة · ok');
-
-  /* 2) السيد حازم يراجع — نداء مستقل عن نداء الإسناد: فشل أحدهما لا يُسقط الآخر */
-  let review = null;
-  try {
-    review = await generate(reviewSystemPrompt(empReviewer), reviewUserPrompt(ctx, ideasTitle, ideas.text, date));
-    console.log('مخرج ' + REVIEWER.id + ': نموذج ' + review.model + ' · ' + review.text.length + ' حرفًا · ok');
-  } catch (e) {
-    // المخرج الأول موجود: نكتبه، ونسجّل أن المراجعة لم تتم
-    await recordFailure(token, e, 'quality', nowIso, runId);
-    console.log('تعذّرت المراجعة: ' + e.message + ' — سيُكتب مخرج ' + IDEAS_EMP.id + ' وحده.');
-  }
-
-  /* 2ج) حازم يُسند مهمة واحدة: يقرأ المهام المفتوحة وأدوار الموظفين،
-     ويُسند مهمة قائمة إلى الأنسب — ولا يخترع مهمة، وإن لم يجد قال ذلك. */
+  /* 1) السيد حازم يُسند مهمة واحدة — أول نداء في التشغيل.
+     حكمه على عمل الشركة مستقل عن مخرج أي موظف، فلا يجوز أن يسقط بفشل نداء غيره.
+     يقرأ المهام المفتوحة وأدوار الموظفين، ويُسند مهمة قائمة إلى الأنسب، ولا يخترع مهمة، وإن لم يجد قال ذلك. */
   let assignment = null;
   try {
     const openForDirector = tasks.filter(function (t) { return t.status !== 'completed' && t.status !== 'canceled'; }).slice(0, 12);
@@ -579,7 +554,31 @@ async function main() {
     console.log('تعذّر إسناد حازم (لن يُسقط التشغيل): ' + String(e.message).slice(0, 160));
   }
 
-  /* 2ب) مستند العمل الخام تحت reports — المسار الذي تسمح به القواعد الحالية للأتمتة.
+  /* 2) أم خالد تكتب */
+  let ideas;
+  try {
+    ideas = await generate(ideasSystemPrompt(empIdeas), ideasUserPrompt(ctx, date, focusTask, Math.max(0, openMine.length - 1)));
+  } catch (e) {
+    await recordFailure(token, e, 'ideas', nowIso, runId, assignment);
+    if (e.name === 'QuotaError') { console.log('QUOTA: نفد الحد المجاني — سُجّلت مشكلة في التطبيق ولم يُكتب أي مخرج.'); process.exit(0); }
+    throw e;
+  }
+  /* المستودع عام وسجل Actions عام: لا يُطبع أي نص من مخرج الموظف — أطوال ومعرّفات ونموذج فقط. */
+  console.log('مخرج ' + IDEAS_EMP.id + ': نموذج ' + ideas.model + ' · finishReason=' + (ideas.finish || '—') +
+    ' · ' + ideas.text.length + ' حرفًا · ' + ideas.text.split(/\n\s*\n/).length + ' فقرة · ok');
+
+  /* 3) بولتكس يراجع — نداء مستقل تمامًا عن الإسناد وعن الكتابة: فشل المراجعة لا يُسقط الإسناد */
+  let review = null;
+  try {
+    review = await generate(reviewSystemPrompt(empQuality), reviewUserPrompt(ctx, ideasTitle, ideas.text, date));
+    console.log('مخرج ' + QUALITY_EMP.id + ': نموذج ' + review.model + ' · ' + review.text.length + ' حرفًا · ok');
+  } catch (e) {
+    // المخرج الأول موجود: نكتبه، ونسجّل أن المراجعة لم تتم
+    await recordFailure(token, e, 'quality', nowIso, runId, assignment);
+    console.log('تعذّرت المراجعة: ' + e.message + ' — سيُكتب مخرج ' + IDEAS_EMP.id + ' وحده.');
+  }
+
+  /* 4) مستند العمل الخام تحت reports — المسار الذي تسمح به القواعد الحالية للأتمتة.
      التطبيق يقرأه ويُحوّله إلى مهمة حقيقية بصلاحيات المالك، فيصل المخرج إلى الشاشة. */
   const workDoc = {
     date: date, runId: runId, at: nowIso, company: COMPANY, source: 'ai_employee', ok: true,
@@ -594,7 +593,7 @@ async function main() {
   };
   if (review) {
     workDoc.entries.push({
-      employeeId: REVIEWER.id, employeeName: REVIEWER.name, role: 'review',
+      employeeId: QUALITY_EMP.id, employeeName: QUALITY_EMP.name, role: 'review',
       topic: 'مراجعة: ' + ideasTitle, model: review.model, text: review.text, at: nowIso, atText: stamp(now)
     });
   }
@@ -653,9 +652,9 @@ async function main() {
     const reviewTask = baseTask({
       id: reviewTaskId,
       title: 'مراجعة جودة: ' + ideasTitle,
-      description: 'مراجعة آلية كتبها ' + REVIEWER.name + ' بنموذج ' + review.model + ' في ' + stamp(now) + ' على مخرج المهمة ' + ideasTaskId + '.',
-      assigneeId: REVIEWER.id,
-      createdByName: REVIEWER.name,
+      description: 'مراجعة آلية كتبها ' + QUALITY_EMP.name + ' بنموذج ' + review.model + ' في ' + stamp(now) + ' على مخرج المهمة ' + ideasTaskId + '.',
+      assigneeId: QUALITY_EMP.id,
+      createdByName: QUALITY_EMP.name,
       now: nowIso, date: date,
       expectedDeliverables: 'حكم مكتوب على مخرج ' + IDEAS_EMP.name + ' قبل وصوله للمالك.',
       deliverables: [{
@@ -663,23 +662,23 @@ async function main() {
         name: 'مراجعة جودة — نموذج ' + review.model,
         url: '',
         note: 'النص الكامل في التعليق. المخرج المراجَع: ' + ideasTaskId + '.',
-        ts: nowIso, byName: REVIEWER.name
+        ts: nowIso, byName: QUALITY_EMP.name
       }],
-      comments: [{ id: 'cmt-' + runId + '-review', byName: REVIEWER.name, text: review.text, ts: nowIso }],
+      comments: [{ id: 'cmt-' + runId + '-review', byName: QUALITY_EMP.name, text: review.text, ts: nowIso }],
       evidence: [{
         id: 'ev-' + runId + '-review',
         text: 'مراجعة نصّية من نموذج ' + review.model + ' على مخرج ' + IDEAS_EMP.name + ' (' + ideasTaskId + '). لم يمرّ على أي مصدر خارجي.',
-        link: '', ts: nowIso, byName: REVIEWER.name
+        link: '', ts: nowIso, byName: QUALITY_EMP.name
       }],
       history: [
-        { ts: nowIso, by: REVIEWER.name, action: 'أنشأ المهمة وسلّم المراجعة', note: 'نموذج ' + review.model },
+        { ts: nowIso, by: QUALITY_EMP.name, action: 'أنشأ المهمة وسلّم المراجعة', note: 'نموذج ' + review.model },
         { ts: nowIso, by: 'النظام', action: 'رفع المراجعة للمالك', note: 'مراجعة نموذج — الاعتماد للمالك وحده' }
       ],
       aiModel: review.model, runId: runId
     });
     docs.push(['companies/' + COMPANY + '/tasks/' + reviewTaskId, reviewTask]);
     docs.push(['companies/' + COMPANY + '/activity/act-' + runId + '-2', activityDoc({
-      id: 'act-' + runId + '-2', now: nowIso, actorName: REVIEWER.name,
+      id: 'act-' + runId + '-2', now: nowIso, actorName: QUALITY_EMP.name,
       action: 'راجع مخرجًا آليًا', entityId: reviewTaskId,
       detail: ideasTitle + ' — نموذج ' + review.model
     })]);
@@ -712,7 +711,7 @@ async function main() {
     (directWrites ? 'كتابة مباشرة للمهام: ' + directWrites : 'لا كتابة مباشرة للمهام (التطبيق سيُنشئها عند الفتح)'));
 }
 
-async function recordFailure(token, e, stage, nowIso, runId) {
+async function recordFailure(token, e, stage, nowIso, runId, assignment) {
   const quota = e.name === 'QuotaError';
   const title = quota
     ? 'نفد الحد المجاني للنموذج: لم يُنتج الموظف مخرج اليوم'
@@ -720,7 +719,7 @@ async function recordFailure(token, e, stage, nowIso, runId) {
   const doc = problemDoc({
     id: 'PRB-' + runId + '-' + stage,
     title: title,
-    employeeId: stage === 'ideas' ? IDEAS_EMP.id : REVIEWER.id,
+    employeeId: stage === 'ideas' ? IDEAS_EMP.id : QUALITY_EMP.id,
     severity: quota ? 'medium' : 'high',
     now: nowIso,
     cause: (quota ? 'تجاوز حد الطلبات المجاني على Gemini API. ' : 'خطأ من واجهة النموذج. ') + 'الرسالة: ' + String(e.message).slice(0, 400),
@@ -728,7 +727,7 @@ async function recordFailure(token, e, stage, nowIso, runId) {
     solution: quota
       ? 'الحد المجاني يُصفَّر عند منتصف الليل بتوقيت المحيط الهادئ. التشغيل القادم غدًا 09:00 القاهرة. لو تكرر النفاد، راجع حد المشروع في AI Studio.'
       : 'راجع سجل تشغيل GitHub Actions لهذا اليوم لمعرفة رمز الخطأ الكامل.',
-    description: 'تشغيل ' + runId + ' توقف في مرحلة: ' + (stage === 'ideas' ? IDEAS_EMP.name + ' (الأفكار)' : REVIEWER.name + ' (المراجعة)') + '. ' + String(e.message).slice(0, 600)
+    description: 'تشغيل ' + runId + ' توقف في مرحلة: ' + (stage === 'ideas' ? IDEAS_EMP.name + ' (الأفكار)' : QUALITY_EMP.name + ' (المراجعة)') + '. ' + String(e.message).slice(0, 600)
   });
   if (DRY) { console.log('(dry-run) كانت ستُسجَّل مشكلة: ' + title + ' — ' + e.message); return; }
   /* لا مخرج اليوم: نكتب مستند العمل بحالة فشل صريحة، فيقوله التطبيق بدل أن يعرض فراغًا */
@@ -748,7 +747,9 @@ async function recordFailure(token, e, stage, nowIso, runId) {
         date: dayKey(new Date(nowIso)), runId: runId, at: nowIso, company: COMPANY,
         source: 'ai_employee', ok: false, quota: quota, stage: stage,
         employeeId: IDEAS_EMP.id, employeeName: IDEAS_EMP.name, model: MODEL,
-        error: String(e.message).slice(0, 400), entries: []
+        error: String(e.message).slice(0, 400), entries: [],
+        /* إسناد حازم يُحفظ مع حالة الفشل: قراره تمّ فعلًا ولا يُفقد لأن موظفة أخرى فشلت */
+        assignment: assignment || null
       });
       console.log('كُتب مستند العمل بحالة فشل صريحة تحت reports.');
     } catch (w) { console.error('تعذّر كتابة مستند الفشل: ' + w.message); }
@@ -762,6 +763,7 @@ async function recordFailure(token, e, stage, nowIso, runId) {
   try {
     await writeDoc(token, 'reports/' + COMPANY + '/runs/' + runId, {
       runId: runId, at: nowIso, company: COMPANY, ok: false, stage: stage,
+      assignment: assignment || null,
       error: String(e.message).slice(0, 500), quota: quota, dryRun: DRY
     });
   } catch (w) { /* التسجيل ليس حرجًا */ }
@@ -775,4 +777,4 @@ if (process.env.NX_LIB_ONLY !== '1') {
   });
 }
 
-export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, reviewSystemPrompt, reviewUserPrompt, generate, companyContext, dayKey, redactText, isConfidential, redactNames, REVIEWER, IDEAS_EMP, QUALITY_EMP };
+export { employeeBrief, ideasSystemPrompt, ideasUserPrompt, reviewSystemPrompt, reviewUserPrompt, generate, companyContext, dayKey, redactText, isConfidential, redactNames, IDEAS_EMP, QUALITY_EMP };
