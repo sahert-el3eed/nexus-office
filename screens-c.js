@@ -80,6 +80,23 @@ NX.openProjectModal = function (id) {
         '<td>' + NX.esc(m.title) + '</td><td class="small">' + NX.fmtDate(m.due) + '</td></tr>';
     }).join('') + '</tbody></table>' : '<div class="small muted">لا مراحل مسجّلة.</div>');
 
+  /* الاعتماديات: مشروع لا يبدأ قبل انتهاء غيره. تُعرض من السجلات، ولا تُخفى */
+  const deps = (p.dependsOn || []).map(function (idp) { return NX.projectById(idp); }).filter(Boolean);
+  const blockedBy = deps.filter(function (d) { return d.status !== 'completed'; });
+  body += '<div class="divider"></div><div class="card-h"><h3>الاعتماديات</h3><div class="spacer"></div>' +
+    '<button class="btn sm" data-act="addDep" data-id="' + NX.attr(id) + '">+ اعتمادية</button></div>';
+  body += (deps.length ? '<table class="tbl"><thead><tr><th>المشروع</th><th>الحالة</th><th></th></tr></thead><tbody>' +
+    deps.map(function (d) {
+      return '<tr><td class="small">' + NX.esc(d.title) + '</td>' +
+        '<td><span class="badge-i ' + (d.status === 'completed' ? 'b-completed' : 'b-under_review') + '">' +
+        (d.status === 'completed' ? 'مكتمل' : 'غير مكتمل') + '</span></td>' +
+        '<td><button class="btn sm" data-act="delDep" data-id="' + NX.attr(id) + '" data-p="' + NX.attr(d.id) + '">إزالة</button></td></tr>';
+    }).join('') + '</tbody></table>' : '<div class="small muted">لا اعتماديات مسجّلة.</div>');
+  if (blockedBy.length) {
+    body += '<div class="note warn mt-s">هذا المشروع يعتمد على ' + blockedBy.length + ' مشروع غير مكتمل: ' +
+      NX.esc(blockedBy.map(function (d) { return d.title; }).join('، ')) + '. التقدّم المعروض من مهام هذا المشروع وحدها، ولا يُحسب عمل غيره.</div>';
+  }
+
   body += '<div class="divider"></div><div class="card-h"><h3>المخاطر</h3><div class="spacer"></div>' +
     '<button class="btn sm" data-act="addRisk" data-id="' + NX.attr(id) + '">+ خطر</button></div>';
   body += ((p.risks || []).length ? p.risks.map(function (r) {
@@ -299,3 +316,32 @@ NX.register('xp', {
     return html;
   }
 });
+
+NX.act.addDep = function (d) {
+  const p = NX.projectById(d.id); if (!p) return;
+  const others = NX.state.projects.filter(function (x) { return x.id !== p.id && (p.dependsOn || []).indexOf(x.id) < 0; });
+  if (!others.length) { NX.toast('لا مشاريع أخرى متاحة كاعتمادية', 'warn'); return; }
+  NX.modal({
+    title: 'إضافة اعتمادية',
+    body: '<div class="field"><label>يعتمد هذا المشروع على</label><select id="depSel">' +
+      others.map(function (x) { return '<option value="' + NX.attr(x.id) + '">' + NX.esc(x.title) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="note small mt-s">الاعتمادية تظهر كتحذير حتى يكتمل المشروع الآخر. لا تُقفل شيئًا تلقائيًا ولا تغيّر حالة أي مهمة.</div>',
+    footer: '<button class="btn" data-close="1" type="button">إلغاء</button><button class="btn primary right" id="depSave" type="button">إضافة</button>',
+    onMount: function (w) {
+      w.querySelector('#depSave').addEventListener('click', function () {
+        const v = w.querySelector('#depSel').value;
+        p.dependsOn = p.dependsOn || [];
+        if (p.dependsOn.indexOf(v) < 0) p.dependsOn.push(v);
+        NX.log('أضاف اعتمادية', 'project', p.id, v);
+        NX.save(); NX.closeModal(); NX.openProjectModal(p.id);
+      });
+    }
+  });
+};
+
+NX.act.delDep = function (d) {
+  const p = NX.projectById(d.id); if (!p) return;
+  p.dependsOn = (p.dependsOn || []).filter(function (x) { return x !== d.p; });
+  NX.log('أزال اعتمادية', 'project', p.id, d.p);
+  NX.save(); NX.closeModal(); NX.openProjectModal(p.id);
+};
