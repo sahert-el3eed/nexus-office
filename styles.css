@@ -691,3 +691,15 @@ html[data-theme="light"] .chip.on { color:#fff }
 .rr-when { font-size:10.5px; color:var(--grey-2); flex:0 0 auto; font-variant-numeric:tabular-nums }
 .rr-period { font-size:11px; color:var(--grey) }
 .rr-sum { font-size:11.5px; color:var(--grey-4); line-height:1.8 }
+
+/* ===== صندوق الرئيس والمحادثة: كثافة ووضوح ===== */
+.ibx { padding:11px 13px; gap:9px }
+.ibx-t { font-size:12.5px }
+.ibx-b { font-size:11.5px }
+.ibx-m { font-size:10.5px }
+.ibx.unread { box-shadow:inset 2px 0 0 var(--blue) }
+.ibx-go { color:var(--blue); font-size:10.5px }
+.chip { padding:5px 11px; font-size:11.5px }
+.chatx { padding:11px 12px }
+.chatx-q { font-size:12.5px; padding-bottom:7px }
+.chatx-a { font-size:12.5px; line-height:1.85 }
