@@ -444,13 +444,18 @@ NX.chartBars = function (items, opts) {
   const n = Math.max(1, items.length);
   const bw = Math.max(10, (w - pad * 2 - gap * (n - 1)) / n);
   let bars = '', labels = '';
+  const narrowView = w < 460 || (typeof window !== 'undefined' && window.innerWidth && window.innerWidth < 560);
   items.forEach(function (it, i) {
     const bh = Math.max(2, Math.round((it.value / max) * (h - pad * 2)));
     const x = pad + i * (bw + gap);
     const y = h - pad - bh;
     bars += '<rect x="' + x + '" y="' + y + '" width="' + bw + '" height="' + bh + '" rx="5" fill="' + (it.color || '#2f6fed') + '"><title>' + NX.esc(it.label + ': ' + it.value) + '</title></rect>';
     bars += '<text x="' + (x + bw / 2) + '" y="' + (y - 5) + '" font-size="10" fill="#64748b" text-anchor="middle">' + it.value + '</text>';
-    labels += '<text x="' + (x + bw / 2) + '" y="' + (h - 8) + '" font-size="9.5" fill="#8a97ab" text-anchor="middle">' + NX.esc(it.label.length > 12 ? it.label.slice(0, 11) + '…' : it.label) + '</text>';
+    /* على الشاشات الضيقة تُختصر التسميات الطويلة وتُخفَّض لتظهر بلا تزاحم */
+    const narrow = narrowView;
+    const cap = narrow ? 6 : 12;
+    const short = it.label.length > cap ? it.label.slice(0, cap - 1) + '…' : it.label;
+    labels += '<text x="' + (x + bw / 2) + '" y="' + (h - 8) + '" font-size="' + (narrow ? 8.5 : 9.5) + '" fill="#8a97ab" text-anchor="middle">' + NX.esc(short) + '</text>';
   });
   return '<svg class="chart" viewBox="0 0 ' + w + ' ' + h + '" role="img">' +
     '<line x1="' + pad + '" y1="' + (h - pad) + '" x2="' + (w - pad) + '" y2="' + (h - pad) + '" stroke="#e2e8f2"/>' +

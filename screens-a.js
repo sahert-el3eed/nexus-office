@@ -198,32 +198,30 @@ NX.register('employees', {
   title: 'الموظفون',
   render: function () {
     const emps = NX.state.employees;
+    const busy = emps.filter(function (e) { return (NX.state.tasks || []).some(function (t) { return t.assigneeId === e.id && t.status !== 'completed' && t.status !== 'canceled'; }); }).length;
     let html = '<div class="page-head"><div><h1>دليل الموظفين</h1>' +
-      '<div class="sub">' + emps.length + ' موظفًا · كل موظف له ملف وخبرة وسجل مهام مستقل</div></div>' +
+      '<div class="sub">' + emps.length + ' موظفًا · ' + busy + ' مشغول الآن · كل ملف له خبرته وسجل مهامه ومخرجاته</div></div>' +
       '<div class="spacer"></div><button class="btn primary" data-act="newEmployee">+ موظف</button></div>';
 
-    html += '<div class="card pad0"><table class="tbl tbl-cards"><thead><tr>' +
-      '<th>الموظف</th><th>القسم</th><th>المستوى</th><th>XP</th><th>مهام مفتوحة</th><th>مكتملة</th><th>الحالة</th><th></th>' +
-      '</tr></thead><tbody>';
-
-    emps.forEach(function (e) {
+    html += '<div class="emp-grid">' + emps.map(function (e) {
       const xp = NX.empXp(e.id);
       const l = NX.levelInfo(xp);
-      const open = NX.state.tasks.filter(function (t) { return t.assigneeId === e.id && t.status !== 'completed'; }).length;
-      const done = NX.state.tasks.filter(function (t) { return t.assigneeId === e.id && t.status === 'completed'; }).length;
-      html += '<tr class="clickable" data-act="openEmp" data-id="' + NX.attr(e.id) + '">' +
-        '<td class="t-title">' + NX.personCell(e) + '</td>' +
-        '<td class="small" data-l="القسم">' + NX.esc(e.department) + '</td>' +
-        '<td data-l="المستوى"><span class="level-chip">L' + l.level + ' · ' + NX.esc(l.name) + '</span></td>' +
-        '<td class="num" data-l="XP">' + xp + '</td>' +
-        '<td class="num" data-l="مهام مفتوحة">' + open + '</td>' +
-        '<td class="num" data-l="مكتملة">' + done + '</td>' +
-        '<td data-l="الحالة"><span class="badge-i ' + (e.aiActive === false ? 'b-critical' : (open ? 'b-in_progress' : 'b-completed')) + '">' +
-          (e.aiActive === false ? 'غير مُنتج' : (open ? 'مشغول' : 'متاح')) + '</span>' +
-          (e.aiActive === false && e.aiInactiveReason ? '<div class="xs muted">' + NX.esc(e.aiInactiveReason) + '</div>' : '') + '</td>' +
-        '<td data-l=""><button class="btn sm" data-act="openEmp" data-id="' + NX.attr(e.id) + '">الملف</button></td></tr>';
-    });
-    html += '</tbody></table></div>';
+      const open = (NX.state.tasks || []).filter(function (t) { return t.assigneeId === e.id && t.status !== 'completed' && t.status !== 'canceled'; }).length;
+      const done = (NX.state.tasks || []).filter(function (t) { return t.assigneeId === e.id && t.status === 'completed'; }).length;
+      const inactive = e.aiActive === false;
+      return '<button class="emp-card" data-act="openEmp" data-id="' + NX.attr(e.id) + '" type="button">' +
+        '<div class="emp-top">' + NX.avatar(e, 'sm') +
+        '<div class="emp-id"><div class="emp-name">' + NX.esc(e.name) + '</div>' +
+        '<div class="emp-role">' + NX.esc(e.position) + '</div></div>' +
+        '<span class="emp-dot' + (inactive ? ' off' : (open ? ' busy' : '')) + '" title="' + (inactive ? 'غير مُنتج' : (open ? 'مشغول' : 'متاح')) + '"></span></div>' +
+        '<div class="emp-meta"><span class="level-chip">L' + l.level + ' · ' + NX.esc(l.name) + '</span>' +
+        '<span class="emp-xp">' + xp + ' XP</span></div>' +
+        '<div class="xp-bar"><i style="width:' + l.pct + '%"></i></div>' +
+        '<div class="emp-foot"><span>' + open + ' مفتوحة</span><span>' + done + ' مكتملة</span>' +
+        '<span class="emp-dept">' + NX.esc(e.department) + '</span></div>' +
+        (inactive ? '<div class="emp-off">غير مُنتج' + (e.aiInactiveReason ? ' — ' + NX.esc(e.aiInactiveReason) : '') + '</div>' : '') +
+        '</button>';
+    }).join('') + '</div>';
 
     html += '<div class="note mt"><strong>الموظفون لا يعملون من داخل التطبيق.</strong> هذا التطبيق هو لوحة الإدارة وسجل الشركة. التنفيذ الفعلي يقوم به المدير الإداري (السيد حازم) خارج التطبيق، ثم يُسجَّل هنا بالدليل. لا يوجد محرك ذكاء اصطناعي داخل الصفحة، ولا تُنسب أي نتيجة لموظف بدون سجل.</div>';
     return html;
