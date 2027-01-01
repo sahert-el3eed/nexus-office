@@ -252,15 +252,16 @@ NX.register('problems', {
       html += '<div class="card">' + NX.empty('لا مشكلات مسجّلة.', '!') + '</div>';
       return html;
     }
-    html += '<div class="card pad0"><table class="tbl"><thead><tr><th>المعرف</th><th>المشكلة</th><th>الموظف</th><th>الخطورة</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead><tbody>' +
+    html += '<div class="card pad0"><table class="tbl tbl-cards"><thead><tr><th>المعرف</th><th>المشكلة</th><th>الموظف</th><th>الخطورة</th><th>الحالة</th><th>التاريخ</th><th></th></tr></thead><tbody>' +
       list.map(function (p) {
         const e = NX.personById(p.employeeId);
-        return '<tr><td class="mono">' + NX.esc(p.id) + '</td><td><strong>' + NX.esc(p.title) + '</strong></td>' +
-          '<td class="small">' + NX.esc(e ? e.name : '—') + '</td><td>' + NX.severityBadge(p.severity) + '</td>' +
-          '<td><span class="badge-i ' + (p.status === 'resolved' ? 'b-completed' : p.status === 'in_progress' ? 'b-in_progress' : 'b-critical') + '">' +
+        return '<tr><td class="mono t-id">' + NX.esc(p.id) + '</td><td class="t-title"><strong>' + NX.esc(p.title) + '</strong>' +
+          (p.by ? '<div class="xs muted">' + NX.esc(p.by) + '</div>' : '') + '</td>' +
+          '<td class="small" data-l="الموظف">' + NX.esc(e ? e.name : '—') + '</td><td data-l="الخطورة">' + NX.severityBadge(p.severity) + '</td>' +
+          '<td data-l="الحالة"><span class="badge-i ' + (p.status === 'resolved' ? 'b-completed' : p.status === 'in_progress' ? 'b-in_progress' : 'b-critical') + '">' +
           (p.status === 'resolved' ? 'محلولة' : p.status === 'in_progress' ? 'قيد المعالجة' : 'مفتوحة') + '</span></td>' +
-          '<td class="small">' + NX.fmtDate(p.ts) + '</td>' +
-          '<td><button class="btn sm" data-act="openProblem" data-id="' + NX.attr(p.id) + '">تفاصيل</button></td></tr>';
+          '<td class="small" data-l="التاريخ">' + NX.fmtDate(p.ts) + '</td>' +
+          '<td data-l=""><button class="btn sm" data-act="openProblem" data-id="' + NX.attr(p.id) + '">تفاصيل</button></td></tr>';
       }).join('') + '</tbody></table></div>';
     return html;
   }
