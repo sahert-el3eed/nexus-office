@@ -288,14 +288,17 @@ NX.register('employee', {
 
     html += '<div class="card mt"><div class="card-h"><h3>المهام</h3><div class="spacer"></div>' +
       '<span class="xs muted">' + open.length + ' مفتوحة · ' + done.length + ' مكتملة</span></div>' +
-      (tasks.length ? '<table class="tbl"><thead><tr><th>المعرف</th><th>العنوان</th><th>الحالة</th><th>الأولوية</th><th>الموعد</th><th>التقدّم</th></tr></thead><tbody>' +
-        tasks.slice().sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); }).map(function (t) {
-          return '<tr class="clickable" data-act="openTask" data-id="' + NX.attr(t.id) + '">' +
-            '<td class="mono">' + NX.esc(t.id) + '</td><td>' + NX.esc(t.title) + '</td>' +
-            '<td>' + NX.statusBadge(t.status) + '</td><td>' + NX.priorityBadge(t.priority) + '</td>' +
-            '<td class="small">' + NX.fmtDate(t.deadline) + (NX.isOverdue(t) ? ' <span class="badge-i b-critical">متأخرة</span>' : '') + '</td>' +
-            '<td style="min-width:90px">' + NX.progressBar(t.progress) + '</td></tr>';
-        }).join('') + '</tbody></table>' : NX.empty('لا مهام مسجّلة لهذا الموظف بعد')) + '</div>';
+      (tasks.length ? '<div class="task-list">' + tasks.slice().sort(function (a, b) { return (b.createdAt || '').localeCompare(a.createdAt || ''); }).map(function (t) {
+        const overdue = NX.isOverdue(t);
+        return '<button class="task-row" data-act="openTask" data-id="' + NX.attr(t.id) + '" type="button">' +
+          '<div class="tr-top"><span class="mono tr-id">' + NX.esc(t.id) + '</span>' +
+          '<span class="tr-title">' + NX.esc(t.title) + '</span>' +
+          '<span class="tr-progress-num">' + (Number(t.progress) || 0) + '%</span></div>' +
+          '<div class="tr-bar">' + NX.progressBar(t.progress) + '</div>' +
+          '<div class="tr-meta">' + NX.statusBadge(t.status) + NX.priorityBadge(t.priority) +
+          '<span class="tr-due' + (overdue ? ' late' : '') + '">' + NX.fmtDate(t.deadline) + (overdue ? ' · متأخرة' : '') + '</span></div>' +
+          '</button>';
+      }).join('') + '</div>' : NX.empty('لا مهام مسجّلة لهذا الموظف بعد')) + '</div>';
 
     html += '<div class="grid g2 mt">' +
       '<div class="card"><div class="card-h"><h3>سجل الخبرة XP</h3></div>' +
