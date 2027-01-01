@@ -703,3 +703,16 @@ html[data-theme="light"] .chip.on { color:#fff }
 .chatx { padding:11px 12px }
 .chatx-q { font-size:12.5px; padding-bottom:7px }
 .chatx-a { font-size:12.5px; line-height:1.85 }
+
+/* ===== المقر: لوحة أرضية ===== */
+.floor { border:1px solid var(--line); border-radius:var(--radius); background:var(--surface-3); padding:10px 11px 12px;
+  background-image:linear-gradient(var(--line-2) 1px, transparent 1px), linear-gradient(90deg, var(--line-2) 1px, transparent 1px);
+  background-size:26px 26px; background-position:-1px -1px }
+.floor-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:9px }
+.floor-title { font-size:11.5px; font-weight:700; color:var(--grey-4); letter-spacing:.04em }
+.floor-legend { font-size:10.5px; color:var(--grey-2); display:flex; align-items:center; gap:5px }
+.floor-legend .rdot { width:6px; height:6px }
+.room-num { font-size:10px; color:var(--grey-2); background:var(--surface-2); border:1px solid var(--line);
+  border-radius:6px; padding:0 5px; flex:0 0 auto; font-variant-numeric:tabular-nums }
+.room { background-image:none; background:var(--white); min-height:96px }
+.room.on { border-color:var(--blue); box-shadow:0 0 0 1px var(--blue), 0 6px 18px rgba(0,0,0,.25) }
