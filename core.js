@@ -148,7 +148,8 @@ NX.migrate = function (s) {
       if (!Array.isArray(s[k])) s[k] = [];
     });
   s.settings = Object.assign({}, b.settings, s.settings || {});
-  s.settings.levels = s.settings.levels && s.settings.levels.length === 7 ? s.settings.levels : b.settings.levels;
+  /* المستويات صارت خمسين. عتبات قديمة (7) تُستبدل بالجدول الجديد؛ الخبرة نفسها لا تُمس. */
+  s.settings.levels = (s.settings.levels && s.settings.levels.length >= 50) ? s.settings.levels : b.settings.levels;
   s.settings.xpCriteria = s.settings.xpCriteria && s.settings.xpCriteria.length ? s.settings.xpCriteria : b.settings.xpCriteria;
   s.settings.hrWeights = s.settings.hrWeights && s.settings.hrWeights.length ? s.settings.hrWeights : b.settings.hrWeights;
   s.settings.ideaWeights = s.settings.ideaWeights && s.settings.ideaWeights.length ? s.settings.ideaWeights : b.settings.ideaWeights;
@@ -231,6 +232,35 @@ NX.levelInfo = function (xp) {
   const target = next ? next.minXp : cur.minXp;
   const pct = next ? Math.max(0, Math.min(100, Math.round(((xp - base) / (target - base)) * 100))) : 100;
   return { level: cur.level, name: cur.name, nameEn: cur.nameEn, minXp: base, next: next, xpToNext: next ? Math.max(0, next.minXp - xp) : 0, pct: pct };
+};
+
+/* حساب الأوسمة من السجلات فقط: كل وسم له شرط يُقرأ من state، لا من قائمة يدوية */
+NX.empBadges = function (empId) {
+  const st = NX.state || {};
+  const xpTx = (st.xpTx || []).filter(function (t) { return t.employeeId === empId; });
+  const aiTx = xpTx.filter(function (t) { return t.source === 'ai_work'; });
+  const xp = xpTx.reduce(function (a, t) { return a + Number(t.amount || 0); }, 0);
+  const tasks = (st.tasks || []).filter(function (t) { return t.assigneeId === empId; });
+  const done = tasks.filter(function (t) { return t.status === 'completed'; });
+  const reviews = tasks.filter(function (t) { return t.aiRunId && /مراجعة/.test(t.title || ''); });
+  const kb = (st.knowledge || []).filter(function (k) { return k.employeeId === empId; });
+  const mtg = (st.meetings || []).filter(function (m) { return (m.participantIds || []).indexOf(empId) >= 0; });
+  const promo = (st.approvals || []).filter(function (a) { return a.type === 'nomination' && a.employeeId === empId && a.status === 'approved'; });
+  const has = {
+    first_deliverable: aiTx.length >= 1,
+    ten_deliverables: aiTx.length >= 10,
+    first_approval: done.length >= 1,
+    five_approvals: done.length >= 5,
+    reviewer: reviews.length >= 1,
+    knowledge: kb.length >= 1,
+    meeting: mtg.length >= 1,
+    promoted: promo.length >= 1,
+    hundred_xp: xp >= 100,
+    thousand_xp: xp >= 1000
+  };
+  return (NX.BADGES || []).map(function (b) {
+    return { key: b.key, name: b.name, desc: b.desc, earned: !!has[b.key] };
+  });
 };
 
 NX.personById = function (id) {

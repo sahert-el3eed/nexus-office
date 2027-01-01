@@ -12,6 +12,7 @@ NX.NAV = [
     ['tasks', 'المهام', 'list'],
     ['projects', 'المشاريع', 'layers'],
     ['hr', 'الأداء والترقيات', 'trend'],
+    ['leaderboard', 'المتصدرون', 'star'],
     ['ideas', 'تقييم الأفكار', 'bulb']
   ]},
   { group: 'COMMUNICATION', items: [

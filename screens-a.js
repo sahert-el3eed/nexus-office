@@ -376,6 +376,19 @@ NX.register('employee', {
           (a.extra ? ' · ' + NX.esc(a.extra) : '') + '</div></div>';
       }).join('') + '</div>' : NX.empty('لا تقييمات من المدير بعد')) + '</div>';
 
+    /* ===== الأوسمة: مشتقة من سجلاته فقط ===== */
+    const badges = NX.empBadges(e.id);
+    const earned = badges.filter(function (b) { return b.earned; });
+    html += '<div class="card mt"><div class="card-h"><h3>الأوسمة</h3><div class="spacer"></div>' +
+      '<span class="xs muted">' + earned.length + ' من ' + badges.length + '</span></div>' +
+      '<div class="badge-grid">' + badges.map(function (b) {
+        return '<div class="bdg' + (b.earned ? ' on' : '') + '" title="' + NX.attr(b.desc) + '">' +
+          '<div class="bdg-n">' + NX.esc(b.name) + '</div>' +
+          '<div class="bdg-d">' + NX.esc(b.desc) + '</div>' +
+          (b.earned ? '<div class="bdg-s">مُحقَّق</div>' : '<div class="bdg-s off">لم يُحقَّق بعد</div>') + '</div>';
+      }).join('') + '</div>' +
+      '<div class="xs muted mt-s">كل وسم يُشتق من سجل فعلي: مخرج مسجَّل، مهمة اعتمدها المالك، مراجعة مكتوبة، مساهمة معرفية، مشاركة في اجتماع، أو خبرة موثّقة. لا يُمنح وسم بيد ولا بترشيح.</div></div>';
+
     return html;
   }
 });

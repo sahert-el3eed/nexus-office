@@ -399,3 +399,48 @@ NX.act.meetingFollowUp = function (d) {
     }
   });
 };
+
+/* ============================ لوحة المتصدرين ============================ */
+NX.register('leaderboard', {
+  title: 'المتصدرون',
+  render: function (p) {
+    const f = NX.ui.tab.lb || (NX.ui.tab.lb = { range: 'all' });
+    const days = f.range === 'week' ? 7 : f.range === 'month' ? 30 : 0;
+    const since = days ? new Date(Date.now() - days * 864e5).toISOString() : '';
+    const rows = NX.state.employees.map(function (e) {
+      const tx = (NX.state.xpTx || []).filter(function (t) { return t.employeeId === e.id && (!since || String(t.ts || '') >= since); });
+      const xpWindow = tx.reduce(function (a, t) { return a + Number(t.amount || 0); }, 0);
+      const total = NX.empXp(e.id);
+      const done = (NX.state.tasks || []).filter(function (t) { return t.assigneeId === e.id && t.status === 'completed'; }).length;
+      return { e: e, xpWindow: xpWindow, total: total, done: done, l: NX.levelInfo(total) };
+    }).sort(function (a, b) { return (days ? b.xpWindow - a.xpWindow : b.total - a.total) || b.done - a.done; });
+
+    const anyXp = rows.some(function (r) { return r.xpWindow > 0 || r.total > 0; });
+    let html = '<div class="page-head"><div><h1>المتصدرون</h1>' +
+      '<div class="sub">الترتيب من الخبرة الموثّقة فقط · ' + (days ? ('آخر ' + days + ' يومًا') : 'كل الوقت') + '</div></div></div>';
+
+    html += '<div class="row wrap mb">' +
+      [['all', 'كل الوقت'], ['month', 'آخر 30 يومًا'], ['week', 'آخر 7 أيام']].map(function (o) {
+        return '<button class="chip' + (f.range === o[0] ? ' on' : '') + '" data-act="lbRange" data-id="' + o[0] + '">' + o[1] + '</button>';
+      }).join('') + '</div>';
+
+    html += '<div class="card pad0">' + (anyXp ? '<table class="tbl tbl-cards"><thead><tr><th>#</th><th>الموظف</th><th>الخبرة في الفترة</th><th>الإجمالي</th><th>المستوى</th><th>مهام مكتملة</th></tr></thead><tbody>' +
+      rows.map(function (r, i) {
+        return '<tr class="clickable" data-act="openEmp" data-id="' + NX.attr(r.e.id) + '">' +
+          '<td class="num" data-l="#">' + (i + 1) + '</td>' +
+          '<td class="t-title">' + NX.personCell(r.e) + '</td>' +
+          '<td class="num" data-l="خبرة الفترة"><strong>' + r.xpWindow + '</strong></td>' +
+          '<td class="num" data-l="الإجمالي">' + r.total + '</td>' +
+          '<td data-l="المستوى">L' + r.l.level + ' · ' + NX.esc(r.l.name) + '</td>' +
+          '<td class="num" data-l="مكتملة">' + r.done + '</td></tr>';
+      }).join('') + '</tbody></table>' : NX.empty('لا خبرة موثّقة بعد — لا يوجد متصدر بلا عمل مسجَّل')) + '</div>';
+
+    html += '<div class="note mt">الترتيب من الخبرة الموثّقة فقط، ولا يُحتسب نشاط متكرر بلا مخرج. من ليس له عمل مسجَّل يظهر بصفر ولا يُرتَّب فوق من عمل.</div>';
+    return html;
+  }
+});
+
+NX.act.lbRange = function (d) {
+  NX.ui.tab.lb = { range: d.id };
+  NX.go('leaderboard');
+};

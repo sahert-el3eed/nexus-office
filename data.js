@@ -4,7 +4,7 @@
    ============================================================ */
 
 const NX = {};
-NX.BUILD = '1.12.4';
+NX.BUILD = '1.13.0';
 NX.BUILD_DATE = '2026-12-30';
 NX.REPO = 'https://github.com/sahert-el3eed/nexus-office';
 
@@ -138,17 +138,47 @@ NX.EMPLOYEES = [
 ];
 
 /* ---------- المستويات ---------- */
-NX.DEFAULT_LEVELS = [
-  { level: 1, name: 'مبتدئ', nameEn: 'Junior', minXp: 0 },
-  { level: 2, name: 'مساعد', nameEn: 'Associate', minXp: 120 },
-  { level: 3, name: 'متخصص', nameEn: 'Specialist', minXp: 320 },
-  { level: 4, name: 'أول', nameEn: 'Senior', minXp: 640 },
-  { level: 5, name: 'خبير', nameEn: 'Expert', minXp: 1100 },
-  { level: 6, name: 'قائد', nameEn: 'Lead', minXp: 1700 },
-  { level: 7, name: 'نخبة', nameEn: 'Elite', minXp: 2500 }
-];
+/* خمسون مستوى: العتبات تُحسب من معادلة واحدة ثابتة، فلا رقم مخترع يدويًا.
+   المستوى يُشتق دائمًا من الخبرة الموثّقة، ولا يُمنح بقرار. */
+NX.DEFAULT_LEVELS = (function () {
+  const tiers = [
+    { name: 'مبتدئ', nameEn: 'Junior' },
+    { name: 'مساعد', nameEn: 'Associate' },
+    { name: 'متخصص', nameEn: 'Specialist' },
+    { name: 'أول', nameEn: 'Senior' },
+    { name: 'خبير', nameEn: 'Expert' },
+    { name: 'قائد', nameEn: 'Lead' },
+    { name: 'نخبة', nameEn: 'Elite' },
+    { name: 'أسطوري', nameEn: 'Legend' },
+    { name: 'رائد', nameEn: 'Pioneer' },
+    { name: 'مؤسِّس', nameEn: 'Founder' }
+  ];
+  const out = [];
+  let xp = 0;
+  for (let i = 0; i < 50; i++) {
+    const tier = tiers[Math.floor(i / 5)];
+    const step = Math.floor(i / 5);
+    if (i > 0) xp += 60 + step * 45 + (i % 5) * 25;
+    out.push({ level: i + 1, name: tier.name + ' ' + ((i % 5) + 1), nameEn: tier.nameEn + ' ' + ((i % 5) + 1), minXp: xp });
+  }
+  return out;
+})();
 
 /* معايير منح الخبرة (الجزء السابع) — نقاط مقترحة قابلة للتعديل */
+/* أوسمة الشركة: كل وسم يُشتق من سجل فعلي، ولا يُمنح يدويًا ولا يُخترع. */
+NX.BADGES = [
+  { key: 'first_deliverable', name: 'أول مخرج', desc: 'مخرج واحد مسجَّل باسمه' },
+  { key: 'ten_deliverables', name: 'عشر مخرجات', desc: 'عشرة مخرجات مسجَّلة' },
+  { key: 'first_approval', name: 'أول اعتماد', desc: 'مهمة اعتمدها المالك' },
+  { key: 'five_approvals', name: 'خمسة اعتمادات', desc: 'خمس مهام معتمدة' },
+  { key: 'reviewer', name: 'مراجع', desc: 'مراجعة مكتوبة لمخرج غيره' },
+  { key: 'knowledge', name: 'مساهم معرفي', desc: 'سجل في ذكاء الشركة' },
+  { key: 'meeting', name: 'عضو اجتماع', desc: 'شارك في اجتماع مسجَّل' },
+  { key: 'promoted', name: 'ترقية معتمدة', desc: 'ترقية وافق عليها المالك' },
+  { key: 'hundred_xp', name: 'مئة خبرة', desc: '100 XP موثّقة' },
+  { key: 'thousand_xp', name: 'ألف خبرة', desc: '1000 XP موثّقة' }
+];
+
 NX.XP_CRITERIA = [
   { key: 'task_completion', label: 'إتمام مهمة', points: 20 },
   { key: 'research_quality', label: 'جودة البحث', points: 10 },
