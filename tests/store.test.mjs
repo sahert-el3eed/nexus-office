@@ -1203,8 +1203,37 @@ async function test33() {
   }
 }
 
+/* ============================================================
+   34) إسناد حازم: مهمة قائمة تُسند مرة واحدة، والمهمة المعتمدة لا تُمسّ
+   ============================================================ */
+async function test34() {
+  const NX = makeSandbox(makeDb(), makeStorage());
+  const task = { id: 'TSK-0001', title: 'مهمة قائمة', status: 'pending', assigneeId: '', history: [] };
+  const st = { tasks: [clone(task)], problems: [] };
+  const work = {
+    date: '2027-01-02', runId: 'ai-2027-01-02', at: '2027-01-02T07:00:00.000Z', ok: true, entries: [],
+    assignment: { taskId: 'TSK-0001', employeeId: 'EMP-01', employeeName: 'أم خالد', reason: 'أفكار محتوى تناسب دورها', at: '2027-01-02T07:00:00.000Z' }
+  };
+  const a1 = NX.store.materializeAiWork(st, work).assigned;
+  const a2 = NX.store.materializeAiWork(st, work).assigned;
+  const h = st.tasks[0].history.filter((x) => /أسند المهمة/.test(x.action));
+  check('34. حازم يُسند مهمة قائمة مرة واحدة ويُسجّل السبب باسمه',
+    a1 === 1 && a2 === 0 && st.tasks[0].assigneeId === 'EMP-01' && h.length === 1 &&
+    /حازم/.test(h[0].by) && /أفكار محتوى/.test(h[0].note),
+    'a1=' + a1 + ' a2=' + a2 + ' assignee=' + st.tasks[0].assigneeId + ' notes=' + h.length);
+
+  st.tasks[0].status = 'completed';
+  const work2 = Object.assign({}, work, { runId: 'ai-2027-01-03', assignment: Object.assign({}, work.assignment, { employeeId: 'EMP-11', employeeName: 'بولتكس' }) });
+  const a3 = NX.store.materializeAiWork(st, work2).assigned;
+  check('34ب. المهمة المعتمدة لا يُغيّر مُسندها إسناد آلي', a3 === 0 && st.tasks[0].assigneeId === 'EMP-01', 'a3=' + a3 + ' assignee=' + st.tasks[0].assigneeId);
+
+  const st2 = { tasks: [], problems: [] };
+  const a4 = NX.store.materializeAiWork(st2, Object.assign({}, work, { assignment: { taskId: 'TSK-9999', employeeId: 'EMP-01' } })).assigned;
+  check('34ج. إسناد لمهمة غير موجودة لا يُنشئ شيئًا', a4 === 0 && st2.tasks.length === 0, 'a4=' + a4 + ' tasks=' + st2.tasks.length);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33, test34];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();

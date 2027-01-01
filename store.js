@@ -1177,7 +1177,7 @@ NX.store.aiPrivacy = null;
    - held: مهمة معتمدة لم تُستبدل، وسُجّل ذلك في سجلها
 */
 NX.store.materializeAiWork = function (state, work) {
-  const out = { added: 0, updated: 0, held: 0 };
+  const out = { added: 0, updated: 0, held: 0, assigned: 0 };
   if (!state || !work) return out;
   const date = String(work.date || '').trim();
   if (!date) return out;
@@ -1209,6 +1209,23 @@ NX.store.materializeAiWork = function (state, work) {
       out.added++;
     }
     return out;
+  }
+
+  /* إسناد حازم: يغيّر مُسند مهمة قائمة، مرة واحدة لكل تشغيل، ولا يمسّ مهمة معتمدة */
+  if (work.assignment && work.assignment.taskId && work.assignment.employeeId) {
+    const at = work.assignment.at || work.at || '';
+    const target = state.tasks.filter(function (t) { return t.id === work.assignment.taskId; })[0];
+    if (target && target.status !== 'completed' && target.aiAssignedRun !== runId) {
+      target.assigneeId = work.assignment.employeeId;
+      target.aiAssignedRun = runId;
+      target.history = (target.history || []).concat([{
+        ts: at,
+        by: 'السيد حازم — مدير آلي',
+        action: 'أسند المهمة إلى ' + (work.assignment.employeeName || work.assignment.employeeId),
+        note: String(work.assignment.reason || '')
+      }]);
+      out.assigned++;
+    }
   }
 
   (work.entries || []).forEach(function (e) {
@@ -1318,7 +1335,7 @@ NX.store.syncAiWork = function (uid, opts) {
   }
   const col = db.collection('reports').doc(uid).collection('employeeWork');
   const watermark = o.full ? '' : NX.store.aiWatermark(uid);
-  const total = { added: 0, updated: 0, held: 0, scanned: 0, pages: 0 };
+  const total = { added: 0, updated: 0, held: 0, assigned: 0, scanned: 0, pages: 0 };
   let newest = '';
 
   const page = function (cursor) {
@@ -1347,6 +1364,7 @@ NX.store.syncAiWork = function (uid, opts) {
         if (data && data.privacy) NX.store.aiPrivacy = data.privacy;
         const r = NX.store.materializeAiWork(NX.state, data);
         total.added += r.added; total.updated += r.updated; total.held += r.held;
+        total.assigned += (r.assigned || 0);
       });
       total.pages++;
       const done = docs.length < NX.store.AI_PAGE || total.pages >= NX.store.AI_MAX_PAGES;
@@ -1358,7 +1376,7 @@ NX.store.syncAiWork = function (uid, opts) {
 
   return step(null).then(function (res) {
     if (newest) NX.store.setAiWatermark(uid, newest);
-    NX.store.aiWork = { status: 'ok', added: res.added, updated: res.updated, held: res.held,
+    NX.store.aiWork = { status: 'ok', added: res.added, updated: res.updated, held: res.held, assigned: res.assigned,
       scanned: res.scanned, pages: res.pages, error: null, at: NX.now() };
     if ((res.added || res.updated) && NX.store.trace) NX.store.trace('ai-work', { added: res.added, updated: res.updated });
     return NX.store.aiWork;
@@ -1455,7 +1473,7 @@ NX.store.scheduleAiWorkRetry = function (uid, delayMs) {
 };
 
 NX.store.afterAiWork = function (res) {
-  if (!res || (!res.added && !res.updated)) return;
+  if (!res || (!res.added && !res.updated && !res.assigned)) return;
   if (NX.save) NX.save();
   if (NX.recalcAll) NX.recalcAll();
   if (NX.ui && NX.ui.screen && NX.go) NX.go(NX.ui.screen);
@@ -1495,7 +1513,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.3';
+NX.store.VERSION = '1.10.4';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {

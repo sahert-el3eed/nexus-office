@@ -524,11 +524,62 @@ async function main() {
     console.log('تعذّرت المراجعة: ' + e.message + ' — سيُكتب مخرج ' + IDEAS_EMP.id + ' وحده.');
   }
 
+  /* 2ج) حازم يُسند مهمة واحدة: يقرأ المهام المفتوحة وأدوار الموظفين،
+     ويُسند مهمة قائمة إلى الأنسب — ولا يخترع مهمة، وإن لم يجد قال ذلك. */
+  let assignment = null;
+  try {
+    const openForDirector = tasks.filter(function (t) { return t.status !== 'completed' && t.status !== 'canceled'; }).slice(0, 12);
+    if (openForDirector.length) {
+      let emps = [];
+      try { emps = await readCol(token, 'employees'); } catch (e) { emps = []; }
+      if (!emps.length) {
+        emps = [];
+        for (const e of [IDEAS_EMP, QUALITY_EMP]) {
+          const br = await employeeBrief(e.id);
+          emps.push({ id: e.id, name: br.name || e.name, position: br.position || '' });
+        }
+      }
+      const roles = emps.slice(0, 14).map(function (e) {
+        return '- ' + e.id + ' | ' + (e.name || '') + ' | ' + (e.position || '') + (e.department ? ' | ' + e.department : '');
+      });
+      const dirPrompt = [
+        'أنت السيد حازم، المدير الإداري التنفيذي. مهمتك اليوم: إسناد مهمة واحدة فقط من المهام المفتوحة القائمة إلى الموظف الأنسب لدوره.',
+        'المهام المفتوحة كما هي في التطبيق (لا تُغيّر عناوينها ولا تخترع غيرها):'
+      ].concat(openForDirector.map(function (t) {
+        return '- ' + t.id + ' | ' + redactText(t.title) + ' | الحالة: ' + (t.status || '') + (t.assigneeId ? ' | مُسندة إلى: ' + t.assigneeId : '');
+      })).concat([
+        'الموظفون وأدوارهم:'
+      ]).concat(roles).concat([
+        'أعد سطرًا واحدًا فقط بصيغة JSON: {"taskId":"...","employeeId":"...","reason":"سبب قصير"}',
+        'وإن لم تجد إسنادًا مناسبًا فأعد: {"skip":"السبب"}',
+        'لا تُنشئ مهمة جديدة، ولا تُغيّر حالة أي مهمة، ولا تُسند أكثر من مهمة واحدة.'
+      ]).join('\n');
+      const dir = await generate('أنت مدير إداري دقيق. لا تُنشئ عملًا غير موجود ولا تخترع مهام.', dirPrompt);
+      const txt = String(dir.text || '').replace(/```/g, '');
+      const mm = txt.match(/\{[\s\S]*\}/);
+      if (mm) {
+        const j = JSON.parse(mm[0]);
+        if (j && j.taskId && j.employeeId && openForDirector.some(function (t) { return t.id === j.taskId; })) {
+          const emp = emps.filter(function (e) { return e.id === j.employeeId; })[0];
+          assignment = { taskId: j.taskId, employeeId: j.employeeId, employeeName: (emp && emp.name) || j.employeeId,
+            reason: redactText(String(j.reason || '').slice(0, 300)), model: dir.model, at: nowIso, atText: stamp(now) };
+          console.log('إسناد حازم: ' + assignment.taskId + ' → ' + assignment.employeeName + ' — ' + assignment.reason);
+        } else if (j && j.skip) {
+          assignment = { skip: redactText(String(j.skip).slice(0, 300)), model: dir.model, at: nowIso, atText: stamp(now) };
+          console.log('حازم لم يُسند اليوم: ' + assignment.skip);
+        }
+      }
+    }
+  } catch (e) {
+    console.log('تعذّر إسناد حازم (لن يُسقط التشغيل): ' + String(e.message).slice(0, 160));
+  }
+
   /* 2ب) مستند العمل الخام تحت reports — المسار الذي تسمح به القواعد الحالية للأتمتة.
      التطبيق يقرأه ويُحوّله إلى مهمة حقيقية بصلاحيات المالك، فيصل المخرج إلى الشاشة. */
   const workDoc = {
     date: date, runId: runId, at: nowIso, company: COMPANY, source: 'ai_employee', ok: true,
     model: ideas.model, reviewModel: review ? review.model : null,
+    assignment: assignment,
     privacy: { redactions: PRIVACY.redactions, withheld: PRIVACY.withheld,
       note: 'حُجب قبل الإرسال: الأسماء والبريد والهاتف والروابط والمفاتيح وكلمات السر. المهام والمشاريع السرّية تُرسل كملخص بلا تفاصيل.' },
     entries: [{
