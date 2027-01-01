@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.4
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.5
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
    ضمانات هذه الطبقة (1.10.0 — سلامة البيانات):
@@ -1211,6 +1211,95 @@ NX.store.materializeAiWork = function (state, work) {
     return out;
   }
 
+  /* ===== عمل المدير الآلي (حازم): تعليق / مشكلة / ملخص / ترشيح =====
+     لا شيء منها اعتماد. الاعتماد يبقى زرًّا بيد المالك وحده. */
+  const DIR_NAME = 'السيد حازم — مدير آلي';
+  const dir = work.director;
+  if (dir && dir.kind) {
+    const at = dir.at || work.at || '';
+    const atText = dir.atText || '';
+
+    if (dir.kind === 'comment' && dir.comment && dir.comment.taskId) {
+      const t = state.tasks.filter(function (x) { return x.id === dir.comment.taskId; })[0];
+      if (t) {
+        const cid = 'cmt-dir-' + date;
+        const text = String(dir.comment.text || '');
+        t.comments = t.comments || [];
+        const ex = t.comments.filter(function (c) { return c.id === cid; })[0];
+        if (ex) {
+          if (String(ex.text) !== text) { ex.text = text; ex.ts = at; out.updated++; }
+        } else {
+          t.comments.push({ id: cid, byName: DIR_NAME, text: text, ts: at, aiDirector: true, model: dir.model || '' });
+          out.added++;
+        }
+      }
+    }
+
+    if (dir.kind === 'problem' && dir.problem) {
+      const pr = dir.problem;
+      const pid = 'PRB-DIR-' + date;
+      const rec = {
+        id: pid, title: pr.title || 'ملاحظة من المدير', employeeId: pr.employeeId || '',
+        severity: pr.severity || 'medium', ts: at,
+        cause: pr.cause || '', actions: pr.actions || '', solution: pr.solution || '',
+        description: pr.reason || '', taskId: pr.taskId || '',
+        source: 'ai_director', aiRunId: runId, by: DIR_NAME
+      };
+      const ex = state.problems.filter(function (x) { return x.id === pid; })[0];
+      if (ex) {
+        const status = ex.status;
+        Object.assign(ex, rec);
+        ex.status = status;
+        out.updated++;
+      } else {
+        rec.status = 'open';
+        state.problems.push(rec);
+        out.added++;
+      }
+    }
+
+    if (dir.kind === 'summary' && dir.summary) {
+      state.director = state.director || {};
+      state.director.lastSummary = {
+        text: String(dir.summary.text || ''),
+        done: Number(dir.summary.done) || 0,
+        open: Number(dir.summary.open) || 0,
+        overdue: Number(dir.summary.overdue) || 0,
+        at: at, atText: atText, model: dir.model || '', runId: runId
+      };
+      out.updated++;
+    }
+
+    if (dir.kind === 'nomination' && dir.nomination) {
+      const n = dir.nomination;
+      const nid = 'APR-DIR-' + date;
+      const rejectedMap = (state.director && state.director.rejectedNominations) || {};
+      const exists = state.approvals.filter(function (a) { return a.id === nid; })[0];
+      if (!exists && !rejectedMap[n.employeeId]) {
+        state.approvals.push({
+          id: nid, type: 'nomination',
+          title: 'ترشيح من المدير: ' + (n.employeeName || ''),
+          employeeId: n.employeeId || '', employeeName: n.employeeName || '',
+          reason: n.reason || '', evidence: n.evidence || {},
+          status: 'pending', ts: at, atText: atText,
+          source: 'ai_director', aiRunId: runId, by: DIR_NAME
+        });
+        out.added++;
+      }
+    }
+  }
+
+  /* موظفون متوقفون عن الإنتاج: يُقال صراحةً بدل فراغ يُقرأ كأنه يعمل */
+  (work.inactiveEmployees || []).forEach(function (e) {
+    const emp = (state.employees || []).filter(function (x) { return x.id === e.id; })[0];
+    if (!emp) return;
+    if (emp.aiActive !== false || String(emp.aiInactiveReason || '') !== String(e.reason || '')) {
+      emp.aiActive = false;
+      emp.aiInactiveReason = String(e.reason || '');
+      out.updated++;
+    }
+  });
+
   /* إسناد حازم: يغيّر مُسند مهمة قائمة، مرة واحدة لكل تشغيل، ولا يمسّ مهمة معتمدة */
   if (work.assignment && work.assignment.taskId && work.assignment.employeeId) {
     const at = work.assignment.at || work.at || '';
@@ -1513,7 +1602,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.4';
+NX.store.VERSION = '1.10.5';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {

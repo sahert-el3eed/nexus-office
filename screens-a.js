@@ -47,6 +47,31 @@ NX.register('dashboard', {
       '<button class="btn" data-act="go" data-screen="reports">التقارير</button>' +
       '<button class="btn primary" data-act="newTask">+ مهمة جديدة</button></div>';
 
+    /* لوحة المدير الآلي: ملخصه وترشيحاته — وليست اعتمادًا */
+    const dirSum = NX.state.director && NX.state.director.lastSummary;
+    const noms = (NX.state.approvals || []).filter(function (a) { return a.type === 'nomination' && a.status === 'pending'; });
+    if (dirSum || noms.length) {
+      html += '<div class="dir-panel"><div class="dir-head"><b>السيد حازم — المدير الآلي</b>' +
+        (dirSum && dirSum.atText ? '<span class="xs muted">' + NX.esc(dirSum.atText) + '</span>' : '') + '</div>';
+      if (dirSum) {
+        if (dirSum.text) html += '<p class="dir-text">' + NX.esc(dirSum.text) + '</p>';
+        html += '<div class="dir-nums">' +
+          '<span><i>أُنجز</i><b>' + (dirSum.done || 0) + '</b></span>' +
+          '<span><i>مفتوح</i><b>' + (dirSum.open || 0) + '</b></span>' +
+          '<span><i>متأخر</i><b>' + (dirSum.overdue || 0) + '</b></span></div>';
+        html += '<div class="dir-note">ملخص من نموذج، وليس اعتمادًا. القرار لك.</div>';
+      }
+      noms.forEach(function (n) {
+        html += '<div class="nom-card"><div class="nom-t"><strong>ترشيح: ' + NX.esc(n.employeeName || '') + '</strong>' +
+          '<span class="rep-chip">بانتظار قرارك</span></div>' +
+          '<div class="small">' + NX.esc(n.reason || '') + '</div>' +
+          (n.evidence ? '<div class="xs muted">إنجاز ' + (n.evidence.done || 0) + ' · مخرجات ' + (n.evidence.deliverables || 0) + '</div>' : '') +
+          '<div class="row mt-s"><button class="btn ok sm" data-act="decideNomination" data-id="' + NX.attr(n.id) + '" data-d="approved">أوافق على الترشيح</button>' +
+          '<button class="btn sm" data-act="decideNomination" data-id="' + NX.attr(n.id) + '" data-d="rejected">أرفض</button></div>' +
+          '<div class="xs muted mt-s">لا يغيّر شيئًا تلقائيًا: لا خبرة ولا مستوى ولا دور.</div></div>';
+      });
+      html += '</div>';
+    }
     /* حالة التقرير: ثلاثة أوقات منفصلة، والجدولة ليست وقت الإرسال */
     const rep = NX.store.dailyReport || { status: 'idle' };
     if (rep.status && rep.status !== 'idle') {
@@ -162,7 +187,9 @@ NX.register('employees', {
         '<td class="num">' + xp + '</td>' +
         '<td class="num">' + open + '</td>' +
         '<td class="num">' + done + '</td>' +
-        '<td><span class="badge-i ' + (open ? 'b-in_progress' : 'b-completed') + '">' + (open ? 'مشغول' : 'متاح') + '</span></td>' +
+        '<td><span class="badge-i ' + (e.aiActive === false ? 'b-critical' : (open ? 'b-in_progress' : 'b-completed')) + '">' +
+          (e.aiActive === false ? 'غير مُنتج' : (open ? 'مشغول' : 'متاح')) + '</span>' +
+          (e.aiActive === false && e.aiInactiveReason ? '<div class="xs muted">' + NX.esc(e.aiInactiveReason) + '</div>' : '') + '</td>' +
         '<td><button class="btn sm" data-act="openEmp" data-id="' + NX.attr(e.id) + '">الملف</button></td></tr>';
     });
     html += '</tbody></table></div>';

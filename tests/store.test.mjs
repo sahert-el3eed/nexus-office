@@ -1232,8 +1232,78 @@ async function test34() {
   check('34ج. إسناد لمهمة غير موجودة لا يُنشئ شيئًا', a4 === 0 && st2.tasks.length === 0, 'a4=' + a4 + ' tasks=' + st2.tasks.length);
 }
 
+/* ============================================================
+   35) عمل المدير الآلي: تعليق، مشكلة، ملخص، ترشيح، وموظف غير مُنتج
+   — ولا شيء منها اعتماد.
+   ============================================================ */
+async function test35() {
+  const NX = makeSandbox(makeDb(), makeStorage());
+  const base = {
+    date: '2027-01-03', runId: 'ai-2027-01-03', at: '2027-01-03T07:00:00.000Z', ok: true, entries: [],
+    director: { kind: 'comment', model: 'gemini-x', at: '2027-01-03T07:00:00.000Z', atText: '3 يناير 2027',
+      comment: { taskId: 'TSK-0001', text: 'المخرج جيد لكن الفكرة الثانية تحتاج تحققًا.' } },
+    inactiveEmployees: [{ id: 'EMP-11', name: 'بولتكس', reason: 'بانتظار إسناد من المدير' }]
+  };
+  const st = {
+    tasks: [{ id: 'TSK-0001', title: 'مهمة', status: 'under_review', comments: [], history: [] }],
+    problems: [], approvals: [], employees: [{ id: 'EMP-11', name: 'بولتكس' }], director: {}
+  };
+  const r1 = NX.store.materializeAiWork(st, base);
+  const r2 = NX.store.materializeAiWork(st, base);
+  const cm = st.tasks[0].comments;
+  check('35. تعليق المدير يصل على المهمة مرة واحدة باسمه',
+    r1.added >= 1 && r2.added === 0 && cm.length === 1 && /حازم/.test(cm[0].byName) && /تحتاج تحققًا/.test(cm[0].text),
+    'added=' + r1.added + '/' + r2.added + ' comments=' + cm.length + ' by=' + (cm[0] || {}).byName);
+
+  check('35ب. الموظف غير المُنتج يُقال صراحةً بسبب',
+    st.employees[0].aiActive === false && /بانتظار إسناد/.test(st.employees[0].aiInactiveReason),
+    JSON.stringify(st.employees[0]));
+
+  const prob = Object.assign({}, base, { runId: 'ai-2027-01-04', date: '2027-01-04',
+    director: { kind: 'problem', model: 'gemini-x', at: '2027-01-04T07:00:00.000Z',
+      problem: { taskId: 'TSK-0001', employeeId: 'EMP-01', title: 'تأخر في التسليم', severity: 'high',
+        cause: 'لم يُسلّم في الموعد', actions: 'طلب تصحيح', solution: 'موعد جديد', reason: 'تجاوز الموعد بيومين' } } });
+  NX.store.materializeAiWork(st, prob);
+  const p = st.problems[0];
+  check('35ج. مشكلة المدير تُفتح ببياناتها ونسبتها إليه',
+    st.problems.length === 1 && p.source === 'ai_director' && p.severity === 'high' &&
+    /تأخر/.test(p.title) && /الموعد/.test(p.cause) && /حازم/.test(p.by),
+    JSON.stringify({ n: st.problems.length, sev: p && p.severity, by: p && p.by }));
+
+  const sum = Object.assign({}, base, { runId: 'ai-2027-01-05', date: '2027-01-05',
+    director: { kind: 'summary', model: 'gemini-x', at: '2027-01-05T07:00:00.000Z', atText: '5 يناير 2027',
+      summary: { text: 'أُنجزت مهمة وبقيت أخرى.', done: 1, open: 1, overdue: 0 } } });
+  NX.store.materializeAiWork(st, sum);
+  check('35د. ملخص المدير يُحفظ في مكانه ويُعرض بثلاثة أرقام',
+    st.director.lastSummary && st.director.lastSummary.done === 1 && st.director.lastSummary.open === 1 &&
+    /أُنجزت/.test(st.director.lastSummary.text),
+    JSON.stringify(st.director.lastSummary && { done: st.director.lastSummary.done, open: st.director.lastSummary.open }));
+
+  const nom = Object.assign({}, base, { runId: 'ai-2027-01-06', date: '2027-01-06',
+    director: { kind: 'nomination', model: 'gemini-x', at: '2027-01-06T07:00:00.000Z',
+      nomination: { employeeId: 'EMP-01', employeeName: 'أم خالد', reason: 'مخرجات متكررة بجودة عالية', evidence: { done: 4, deliverables: 4 } } } });
+  NX.store.materializeAiWork(st, nom);
+  const nomRec = st.approvals.filter(function (a) { return a.type === 'nomination'; })[0];
+  check('35هـ. الترشيح يصل كتوصية معلّقة لا كقرار',
+    !!nomRec && nomRec.status === 'pending' && /أم خالد/.test(nomRec.employeeName) && /جودة/.test(nomRec.reason),
+    JSON.stringify(nomRec && { status: nomRec.status, emp: nomRec.employeeName }));
+
+  /* الرفض يُسجَّل فلا يُعاد الترشيح */
+  st.director.rejectedNominations = { 'EMP-01': '2027-01-06' };
+  const nom2 = Object.assign({}, nom, { runId: 'ai-2027-01-07', date: '2027-01-07',
+    director: Object.assign({}, nom.director, { at: '2027-01-07T07:00:00.000Z' }) });
+  const before = st.approvals.length;
+  NX.store.materializeAiWork(st, nom2);
+  check('35و. الترشيح المرفوض لا يُعاد رفعه في تشغيل تالٍ',
+    st.approvals.length === before, 'before=' + before + ' after=' + st.approvals.length);
+
+  check('35ز. لا اعتماد آلي: لا مهمة مكتملة ولا خبرة تغيّرت من عمل المدير',
+    st.tasks[0].status === 'under_review' && !(st.tasks[0].reviews || []).length,
+    'status=' + st.tasks[0].status + ' reviews=' + (st.tasks[0].reviews || []).length);
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33, test34];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33, test34, test35];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();

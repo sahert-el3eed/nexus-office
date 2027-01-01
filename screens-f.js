@@ -55,6 +55,28 @@ NX.register('approvals', {
   }
 });
 
+/* قرار على ترشيح المدير: فعل صريح من المالك، ولا يغيّر خبرة ولا دورًا */
+NX.act.decideNomination = function (d) {
+  const a = NX.state.approvals.filter(function (x) { return x.id === d.id; })[0];
+  if (!a) return;
+  const decision = d.d === 'approved' ? 'approved' : 'rejected';
+  a.status = decision;
+  a.decision = decision;
+  a.decidedAt = NX.now();
+  a.decisionNote = decision === 'approved' ? 'وافق المالك على الترشيح' : 'رفض المالك الترشيح';
+  a.decidedBy = NX.actorName();
+  NX.state.director = NX.state.director || {};
+  if (decision === 'rejected') {
+    NX.state.director.rejectedNominations = NX.state.director.rejectedNominations || {};
+    NX.state.director.rejectedNominations[a.employeeId] = NX.store.cairoDay ? NX.store.cairoDay() : NX.now().slice(0, 10);
+  }
+  a.history = (a.history || []).concat([{ ts: NX.now(), by: NX.actorName(), action: a.decisionNote }]);
+  NX.log(decision === 'approved' ? 'وافق على ترشيح' : 'رفض ترشيح', 'approval', a.id, a.title);
+  NX.save();
+  NX.toast(decision === 'approved' ? 'سُجّل موافقتك — لم تُغيّر الخبرة أو الدور تلقائيًا' : 'سُجّل الرفض ولن يُعاد الترشيح نفسه', 'ok');
+  NX.go(NX.ui.screen);
+};
+
 NX.act.ackApproval = function (d) {
   const a = NX.state.approvals.filter(function (x) { return x.id === d.id; })[0];
   if (!a) return;
