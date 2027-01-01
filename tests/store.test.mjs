@@ -1282,10 +1282,11 @@ async function test35() {
   const nom = Object.assign({}, base, { runId: 'ai-2027-01-06', date: '2027-01-06',
     director: { kind: 'nomination', model: 'gemini-x', at: '2027-01-06T07:00:00.000Z',
       nomination: { employeeId: 'EMP-01', employeeName: 'أم خالد', reason: 'مخرجات متكررة بجودة عالية', evidence: { done: 4, deliverables: 4 } } } });
+  st.xpTx = [{ id: 'xp-seed', employeeId: 'EMP-01', amount: 40, source: 'ai_work', evidenceRef: 'TSK-0001', reason: 'مخرج' }];
   NX.store.materializeAiWork(st, nom);
   const nomRec = st.approvals.filter(function (a) { return a.type === 'nomination'; })[0];
-  check('35هـ. الترشيح يصل كتوصية معلّقة لا كقرار',
-    !!nomRec && nomRec.status === 'pending' && /أم خالد/.test(nomRec.employeeName) && /جودة/.test(nomRec.reason),
+  check('35هـ. الترشيح يصل كتوصية معلّقة لا كقرار، ويحمل رصيد الخبرة الحقيقي',
+    !!nomRec && nomRec.status === 'pending' && /أم خالد/.test(nomRec.employeeName) && /جودة/.test(nomRec.reason) && nomRec.xpAt === 40,
     JSON.stringify(nomRec && { status: nomRec.status, emp: nomRec.employeeName }));
 
   /* الرفض يُسجَّل فلا يُعاد الترشيح */
@@ -1302,8 +1303,47 @@ async function test35() {
     'status=' + st.tasks[0].status + ' reviews=' + (st.tasks[0].reviews || []).length);
 }
 
+async function test36() {
+  const NX = makeSandbox(makeDb(), makeStorage());
+  const long = 'مخرج حقيقي طويل يشرح فكرة كاملة بخطواتها وأرقامها وتوقيتها وطريقة قياسها ثم يذكر المخاطر '.repeat(2);
+  const st = { tasks: [], problems: [], approvals: [], employees: [{ id: 'EMP-01', name: 'أم خالد' }, { id: 'EMP-11', name: 'بولتكس' }], director: {} };
+  const doc = { date: '2027-01-03', runId: 'ai-2027-01-03', at: '2027-01-03T07:00:00.000Z', ok: true, model: 'gemini-x',
+    entries: [{ employeeId: 'EMP-01', employeeName: 'أم خالد', role: 'ideas', topic: 'مخرج', model: 'gemini-x',
+      text: long, at: '2027-01-03T07:00:00.000Z', atText: '3 يناير' }] };
+  const r1 = NX.store.materializeAiWork(st, doc);
+  const r2 = NX.store.materializeAiWork(st, doc);
+  check('36أ. خبرة على مخرج وُجد فعلًا، مرة واحدة لكل تشغيل',
+    r1.xp === 1 && r2.xp === 0 && st.xpTx.length === 1 && st.xpTx[0].amount === 10,
+    'xp=' + r1.xp + '/' + r2.xp + ' tx=' + st.xpTx.length);
+  check('36ب. مصدر الخبرة مسجَّل على القيد نفسه (مهمة وتشغيل ونوع)',
+    st.xpTx[0].source === 'ai_work' && st.xpTx[0].evidenceRef === st.tasks[0].id && st.xpTx[0].aiRunId === 'ai-2027-01-03' && /مخرج/.test(st.xpTx[0].reason),
+    JSON.stringify(st.xpTx[0]));
+  const st2 = { tasks: [], problems: [], approvals: [], employees: [{ id: 'EMP-01', name: 'أم خالد' }], director: {} };
+  const short = Object.assign({}, doc, { runId: 'ai-2027-01-04', date: '2027-01-04',
+    entries: [Object.assign({}, doc.entries[0], { text: 'تم.', topic: 'مخرج قصير' })] });
+  const r3 = NX.store.materializeAiWork(st2, short);
+  check('36ج. لا خبرة على نص تافه أو فارغ', r3.xp === 0 && (st2.xpTx || []).length === 0, 'xp=' + r3.xp);
+
+  const nom = { date: '2027-01-05', runId: 'ai-2027-01-05', at: '2027-01-05T07:00:00.000Z', ok: true, model: 'gemini-x', entries: [],
+    director: { kind: 'nomination', model: 'gemini-x', at: '2027-01-05T07:00:00.000Z',
+      nomination: { employeeId: 'EMP-11', employeeName: 'بولتكس', reason: 'أنتج كثيرًا', evidence: { done: 9, deliverables: 9 } } } };
+  NX.store.materializeAiWork(st2, nom);
+  check('36د. ترشيح بلا خبرة حقيقية لا يُعرض كتوصية',
+    st2.approvals.length === 0 && /لا خبرة/.test((st2.director.lastNominationSkipped || {}).reason || ''),
+    JSON.stringify(st2.director.lastNominationSkipped));
+  const nom2 = Object.assign({}, nom, { runId: 'ai-2027-01-06', date: '2027-01-06',
+    director: Object.assign({}, nom.director, { at: '2027-01-06T07:00:00.000Z',
+      nomination: Object.assign({}, nom.director.nomination, { employeeId: 'EMP-01', employeeName: 'أم خالد' }) }) });
+  st2.xpTx = [{ id: 'xp-seed2', employeeId: 'EMP-01', amount: 30, source: 'ai_work', evidenceRef: 'TSK-X', reason: 'مخرج' }];
+  NX.store.materializeAiWork(st2, nom2);
+  const ap = st2.approvals[0] || {};
+  check('36هـ. ترشيح مدعوم بخبرة حقيقية يحمل رصيدها على البطاقة',
+    st2.approvals.length === 1 && ap.xpAt === NX.store.realXp(st2, 'EMP-01') && ap.xpAt > 0,
+    JSON.stringify({ n: st2.approvals.length, xpAt: ap.xpAt }));
+}
+
 /* ---------- التشغيل ---------- */
-const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33, test34, test35];
+const tests = [test1, test2, test3, test4, test5, test6, test7, test8, test9, test10, test11, test12, test13, test14, test15, test16, test17, test18, test19, test20, test21, test22, test23, test24, test25, test26, test27, test28, test29, test30, test31, test32, test33, test34, test35, test36];
 let only = process.env.ONLY ? process.env.ONLY.split(',').map(Number) : null;
 if (REAL) {
   const user = await createTestUser();

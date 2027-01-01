@@ -1,5 +1,5 @@
 /* ============================================================
-   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.9
+   NEXUS OFFICE — خدمة البيانات السحابية (المصدر الحقيقي) — 1.10.10
    Firestore هي المصدر. كل عنصر مستند مستقل في مجموعته.
 
    ضمانات هذه الطبقة (1.10.0 — سلامة البيانات):
@@ -1176,8 +1176,50 @@ NX.store.aiPrivacy = null;
    - updated: نسخة أحدث لنفس اليوم حلت محل السابقة (نفس المعرّف، لا نسخة ثانية)
    - held: مهمة معتمدة لم تُستبدل، وسُجّل ذلك في سجلها
 */
+/* خبرة حقيقية فقط: تُمنح على مخرج وُجد فعلًا، بمرّة واحدة لكل (مهمة، تشغيل)،
+   ومصدرها مسجَّل على القيد نفسه حتى يمكن تتبّعه. لا خبرة للوجود ولا لقول نموذج. */
+NX.store.WORK_XP = { memo: 10, review: 6 };
+NX.store.MIN_DELIVERABLE_CHARS = 120;
+
+NX.store.awardWorkXp = function (state, o) {
+  if (!state || !o || !o.employeeId || !o.taskId) return 0;
+  const amount = Number(o.amount) || 0;
+  if (amount <= 0) return 0;
+  state.xpTx = state.xpTx || [];
+  const key = 'xp-ai-' + o.runId + '-' + o.taskId;
+  const exists = state.xpTx.some(function (t) {
+    return t.id === key || (t.source === 'ai_work' && t.evidenceRef === o.taskId && t.aiRunId === o.runId);
+  });
+  if (exists) return 0;
+  state.xpTx.push({
+    id: key,
+    employeeId: o.employeeId,
+    amount: amount,
+    reason: o.reason || '',
+    criterion: o.criterion || '',
+    evidenceType: 'record',
+    evidenceRef: o.taskId,
+    source: 'ai_work',
+    aiRunId: o.runId,
+    awardedBy: 'النظام — عمل موثّق',
+    awardedById: 'system',
+    ts: o.at || ''
+  });
+  const emp = (state.employees || []).filter(function (e) { return e.id === o.employeeId; })[0];
+  if (emp) {
+    emp.xp = state.xpTx.filter(function (t) { return t.employeeId === o.employeeId; })
+      .reduce(function (a, t) { return a + Number(t.amount || 0); }, 0);
+  }
+  return 1;
+};
+
+NX.store.realXp = function (state, empId) {
+  return (state.xpTx || []).filter(function (t) { return t.employeeId === empId; })
+    .reduce(function (a, t) { return a + Number(t.amount || 0); }, 0);
+};
+
 NX.store.materializeAiWork = function (state, work) {
-  const out = { added: 0, updated: 0, held: 0, assigned: 0 };
+  const out = { added: 0, updated: 0, held: 0, assigned: 0, xp: 0 };
   if (!state || !work) return out;
   const date = String(work.date || '').trim();
   if (!date) return out;
@@ -1275,12 +1317,22 @@ NX.store.materializeAiWork = function (state, work) {
       const nid = 'APR-DIR-' + date;
       const rejectedMap = (state.director && state.director.rejectedNominations) || {};
       const exists = state.approvals.filter(function (a) { return a.id === nid; })[0];
-      if (!exists && !rejectedMap[n.employeeId]) {
+      const xpReal = NX.store.realXp(state, n.employeeId);
+      if (!exists && !rejectedMap[n.employeeId] && xpReal <= 0) {
+        /* ترشيح بلا خبرة حقيقية لا يُعرض كتوصية */
+        state.director = state.director || {};
+        state.director.lastNominationSkipped = {
+          employeeId: n.employeeId, employeeName: n.employeeName || '',
+          reason: 'لا خبرة موثّقة لهذا الموظف بعد — الترشيح لم يُعرض', at: at
+        };
+        out.held++;
+      } else if (!exists && !rejectedMap[n.employeeId]) {
         state.approvals.push({
           id: nid, type: 'nomination',
           title: 'ترشيح من المدير: ' + (n.employeeName || ''),
           employeeId: n.employeeId || '', employeeName: n.employeeName || '',
           reason: n.reason || '', evidence: n.evidence || {},
+          xpAt: xpReal,
           status: 'pending', ts: at, atText: atText,
           source: 'ai_director', aiRunId: runId, by: DIR_NAME
         });
@@ -1366,6 +1418,14 @@ NX.store.materializeAiWork = function (state, work) {
       }];
       existing.history = (existing.history || []).concat([{ ts: at, by: name, action: 'استُبدل المخرج بتشغيل أحدث', note: 'تشغيل ' + runId }]);
       out.updated++;
+      if (text.length >= NX.store.MIN_DELIVERABLE_CHARS) {
+        out.xp += NX.store.awardWorkXp(state, {
+          employeeId: empId, taskId: id, runId: runId, at: at,
+          amount: isReview ? NX.store.WORK_XP.review : NX.store.WORK_XP.memo,
+          criterion: isReview ? 'quality' : 'creativity',
+          reason: (isReview ? 'مراجعة مكتوبة — ' : 'مخرج مُسلَّم — ') + title
+        });
+      }
       return;
     }
 
@@ -1408,6 +1468,14 @@ NX.store.materializeAiWork = function (state, work) {
       reviewOf: isReview ? NX.store.aiWorkTaskId(date, String(work.entries[0] && work.entries[0].employeeId || '')) : ''
     });
     out.added++;
+    if (text.length >= NX.store.MIN_DELIVERABLE_CHARS) {
+      out.xp += NX.store.awardWorkXp(state, {
+        employeeId: empId, taskId: id, runId: runId, at: at,
+        amount: isReview ? NX.store.WORK_XP.review : NX.store.WORK_XP.memo,
+        criterion: isReview ? 'quality' : 'creativity',
+        reason: (isReview ? 'مراجعة مكتوبة — ' : 'مخرج مُسلَّم — ') + title
+      });
+    }
   });
   return out;
 };
@@ -1602,7 +1670,7 @@ NX.store.drainRemote = function () {
 /* حدث قادم من جهاز آخر. لا يدهس تعديلًا محليًا غير مرفوع أبدًا. */
 /* حقول لا تحمل بيانات المستخدم: ختم تعديل يُجدَّد محليًا في كل إعادة حساب.
    مقارنة الوثيقتين بها تُنتج «تعارضًا» بين نسختين متطابقتين في المحتوى. */
-NX.store.VERSION = '1.10.9';
+NX.store.VERSION = '1.10.10';
 NX.store.STAMPS = ['_rev', '_updAt', '_by', '_lastOp'];
 NX.store.VOLATILE = NX.store.STAMPS.concat(['updatedAt']);
 NX.store.substantive = function (x) {
