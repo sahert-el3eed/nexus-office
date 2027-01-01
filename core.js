@@ -222,7 +222,10 @@ NX.refreshBell = function () {
 
 /* ---------------- المستويات والخبرة ---------------- */
 NX.levelInfo = function (xp) {
-  const levels = NX.state.settings.levels;
+  /* دفاعًا عن أي حالة قديمة وصلت من السحابة بلا ترحيل: الجدول خمسون دائمًا */
+  const levels = (NX.state.settings.levels && NX.state.settings.levels.length >= 50)
+    ? NX.state.settings.levels
+    : (NX.DEFAULT_LEVELS || NX.state.settings.levels);
   let cur = levels[0], next = null;
   for (let i = 0; i < levels.length; i++) {
     if (xp >= levels[i].minXp) cur = levels[i];
