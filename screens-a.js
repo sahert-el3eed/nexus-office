@@ -449,28 +449,25 @@ NX.register('tasks', {
       html += '<div class="ai-fail"><strong>' + NX.esc(aiFail.title) + '</strong><span>' + NX.esc(String(aiFail.cause || '').slice(0, 160)) + '</span>' +
         '<span class="ai-fail-note">لم يُنتج الموظف أي مخرج، ولم تُنشأ أي مهمة.</span></div>';
     }
-    html += '<div class="card pad0">';
     if (!list.length) {
-      html += NX.empty(NX.state.tasks.length ? 'لا مهام تطابق الفلتر' : 'لا توجد مهام مسجّلة. أنشئ مهمة وحدّد الموظف والموعد النهائي.', '▤');
+      html += '<div class="card">' + NX.empty(NX.state.tasks.length ? 'لا مهام تطابق الفلتر' : 'لا توجد مهام مسجّلة. أنشئ مهمة وحدّد الموظف والموعد النهائي.', '▤') + '</div>';
     } else {
-      html += '<table class="tbl tbl-cards"><thead><tr><th>المعرف</th><th>العنوان</th><th>الموظف</th><th>الحالة</th><th>الأولوية</th>' +
-        '<th>الموعد النهائي</th><th>التقدّم</th><th>المشروع</th></tr></thead><tbody>';
-      list.forEach(function (t) {
+      html += '<div class="task-list">' + list.map(function (t) {
         const emp = NX.personById(t.assigneeId);
         const prj = NX.projectById(t.projectId);
-        html += '<tr class="clickable" data-act="openTask" data-id="' + NX.attr(t.id) + '">' +
-          '<td class="mono t-id" data-l="المعرف">' + NX.esc(t.id) + '</td>' +
-          '<td class="t-title"><strong>' + NX.esc(t.title) + '</strong></td>' +
-          '<td class="small" data-l="الموظف">' + NX.esc(emp ? emp.name : '—') + '</td>' +
-          '<td data-l="الحالة">' + NX.statusBadge(t.status) + '</td>' +
-          '<td data-l="الأولوية">' + NX.priorityBadge(t.priority) + '</td>' +
-          '<td class="small" data-l="الموعد">' + NX.fmtDate(t.deadline) + (NX.isOverdue(t) ? ' <span class="badge-i b-critical">متأخرة</span>' : '') + '</td>' +
-          '<td style="min-width:90px" data-l="التقدّم">' + NX.progressBar(t.progress) + '</td>' +
-          '<td class="small" data-l="المشروع">' + NX.esc(prj ? prj.title : '—') + '</td></tr>';
-      });
-      html += '</tbody></table>';
+        const overdue = NX.isOverdue(t);
+        return '<button class="task-row" data-act="openTask" data-id="' + NX.attr(t.id) + '" type="button">' +
+          '<div class="tr-top"><span class="mono tr-id">' + NX.esc(t.id) + '</span>' +
+          '<span class="tr-title">' + NX.esc(t.title) + '</span>' +
+          '<span class="tr-progress-num">' + (Number(t.progress) || 0) + '%</span></div>' +
+          '<div class="tr-bar">' + NX.progressBar(t.progress) + '</div>' +
+          '<div class="tr-meta">' + NX.statusBadge(t.status) + NX.priorityBadge(t.priority) +
+          '<span class="tr-who">' + NX.esc(emp ? emp.name : 'بلا موظف') + '</span>' +
+          (prj ? '<span class="tr-prj">' + NX.esc(prj.title) + '</span>' : '') +
+          '<span class="tr-due' + (overdue ? ' late' : '') + '">' + NX.fmtDate(t.deadline) + (overdue ? ' · متأخرة' : '') + '</span></div>' +
+          '</button>';
+      }).join('') + '</div>';
     }
-    html += '</div>';
     return html;
   }
 });

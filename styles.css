@@ -663,3 +663,19 @@ html[data-theme="light"] .chip.on { color:#fff }
   .modal .ms-tbl th:first-child, .modal .ms-tbl td:first-child { width:30px }
   .modal .tbl td.small, .modal .tbl th { font-size:11px }
 }
+
+/* ===== قائمة المهام: صفوف كثيفة تُقرأ على الهاتف ===== */
+.task-list { display:flex; flex-direction:column; gap:7px }
+.task-row { text-align:right; background:var(--white); border:1px solid var(--line); border-radius:var(--radius-sm);
+  padding:10px 12px; cursor:pointer; color:var(--ink); display:flex; flex-direction:column; gap:6px; width:100% }
+.task-row:hover { border-color:var(--blue-line); background:var(--surface-2) }
+.tr-top { display:flex; align-items:baseline; gap:8px }
+.tr-id { font-size:10.5px; color:var(--grey-2); flex:0 0 auto }
+.tr-title { font-size:13px; font-weight:700; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.tr-progress-num { font-size:11px; color:var(--grey-4); font-variant-numeric:tabular-nums; flex:0 0 auto }
+.tr-bar .progress, .tr-bar > div { height:5px }
+.tr-meta { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:11px; color:var(--grey) }
+.tr-who { color:var(--grey-4) }
+.tr-prj { color:var(--grey-2) }
+.tr-due { margin-inline-start:auto; color:var(--grey-2); font-variant-numeric:tabular-nums }
+.tr-due.late { color:var(--red) }
