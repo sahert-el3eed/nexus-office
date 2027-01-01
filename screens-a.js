@@ -171,7 +171,7 @@ NX.register('employees', {
       '<div class="sub">' + emps.length + ' موظفًا · كل موظف له ملف وخبرة وسجل مهام مستقل</div></div>' +
       '<div class="spacer"></div><button class="btn primary" data-act="newEmployee">+ موظف</button></div>';
 
-    html += '<div class="card pad0"><table class="tbl"><thead><tr>' +
+    html += '<div class="card pad0"><table class="tbl tbl-cards"><thead><tr>' +
       '<th>الموظف</th><th>القسم</th><th>المستوى</th><th>XP</th><th>مهام مفتوحة</th><th>مكتملة</th><th>الحالة</th><th></th>' +
       '</tr></thead><tbody>';
 
@@ -181,16 +181,16 @@ NX.register('employees', {
       const open = NX.state.tasks.filter(function (t) { return t.assigneeId === e.id && t.status !== 'completed'; }).length;
       const done = NX.state.tasks.filter(function (t) { return t.assigneeId === e.id && t.status === 'completed'; }).length;
       html += '<tr class="clickable" data-act="openEmp" data-id="' + NX.attr(e.id) + '">' +
-        '<td>' + NX.personCell(e) + '</td>' +
-        '<td class="small">' + NX.esc(e.department) + '</td>' +
-        '<td><span class="level-chip">L' + l.level + ' · ' + NX.esc(l.name) + '</span></td>' +
-        '<td class="num">' + xp + '</td>' +
-        '<td class="num">' + open + '</td>' +
-        '<td class="num">' + done + '</td>' +
-        '<td><span class="badge-i ' + (e.aiActive === false ? 'b-critical' : (open ? 'b-in_progress' : 'b-completed')) + '">' +
+        '<td class="t-title">' + NX.personCell(e) + '</td>' +
+        '<td class="small" data-l="القسم">' + NX.esc(e.department) + '</td>' +
+        '<td data-l="المستوى"><span class="level-chip">L' + l.level + ' · ' + NX.esc(l.name) + '</span></td>' +
+        '<td class="num" data-l="XP">' + xp + '</td>' +
+        '<td class="num" data-l="مهام مفتوحة">' + open + '</td>' +
+        '<td class="num" data-l="مكتملة">' + done + '</td>' +
+        '<td data-l="الحالة"><span class="badge-i ' + (e.aiActive === false ? 'b-critical' : (open ? 'b-in_progress' : 'b-completed')) + '">' +
           (e.aiActive === false ? 'غير مُنتج' : (open ? 'مشغول' : 'متاح')) + '</span>' +
           (e.aiActive === false && e.aiInactiveReason ? '<div class="xs muted">' + NX.esc(e.aiInactiveReason) + '</div>' : '') + '</td>' +
-        '<td><button class="btn sm" data-act="openEmp" data-id="' + NX.attr(e.id) + '">الملف</button></td></tr>';
+        '<td data-l=""><button class="btn sm" data-act="openEmp" data-id="' + NX.attr(e.id) + '">الملف</button></td></tr>';
     });
     html += '</tbody></table></div>';
 
