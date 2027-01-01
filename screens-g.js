@@ -232,7 +232,9 @@ NX.register('office', {
       '<div class="sub">' + rooms.length + ' غرفة · ' + totalOpen + ' مهمة مفتوحة · ' + empty + ' غرفة بلا موظف مسند · كل رقم من السجلات</div></div>' +
       '<div class="spacer"></div><button class="btn" data-act="go" data-screen="hq">المقر ثلاثي الأبعاد</button></div>';
 
-    html += '<div class="office-map">' + rooms.map(function (r) {
+    html += '<div class="floor"><div class="floor-head"><span class="floor-title">الطابق الإداري</span>' +
+      '<span class="floor-legend">' + rooms.length + ' غرفة · اضغط أي غرفة لعرض من فيها</span></div>' +
+      '<div class="office-map">' + rooms.map(function (r, ri) {
       const s = NX.officeRoomStats(r);
       const busy = s.members.filter(function (e) { return (NX.state.tasks || []).some(function (t) { return t.assigneeId === e.id && t.status !== 'completed' && t.status !== 'canceled'; }); }).length;
       let stateLine;
@@ -242,7 +244,7 @@ NX.register('office', {
       else if (!s.members.length) stateLine = 'لا موظف مسند إلى هذه الغرفة';
       else stateLine = s.members.length + ' موظفًا · ' + busy + ' مشغول · ' + s.open.length + ' مهمة مفتوحة';
       return '<button class="room' + (sel === r.key ? ' on' : '') + '" data-act="openRoom" data-id="' + NX.attr(r.key) + '">' +
-        '<div class="room-top"><span class="room-name">' + NX.esc(r.name) + '</span>' +
+        '<div class="room-top"><span class="room-num">' + (ri + 1) + '</span><span class="room-name">' + NX.esc(r.name) + '</span>' +
         '<span class="room-badge">' + (r.owner ? '★' : (s.members.length || 0)) + '</span></div>' +
         '<div class="room-desc">' + NX.esc(r.desc) + '</div>' +
         '<div class="room-state' + (s.members.length || r.owner || r.hr || r.meeting ? '' : ' empty') + '">' + NX.esc(stateLine) + '</div>' +
@@ -250,7 +252,7 @@ NX.register('office', {
           const isBusy = (NX.state.tasks || []).some(function (t) { return t.assigneeId === e.id && t.status !== 'completed' && t.status !== 'canceled'; });
           return '<span class="rdot' + (isBusy ? ' busy' : '') + '" title="' + NX.attr(e.name + ' — ' + e.position) + '"></span>';
         }).join('') + '</div></button>';
-    }).join('') + '</div>';
+    }).join('') + '</div></div>';
 
     if (sel) {
       const r = rooms.filter(function (x) { return x.key === sel; })[0];

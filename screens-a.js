@@ -255,7 +255,7 @@ NX.register('employee', {
       '<button class="btn primary" data-act="assignTo" data-id="' + NX.attr(e.id) + '">إسناد مهمة</button></div>';
 
     html += '<div class="grid g4">' +
-      NX.kpi('المستوى', 'L' + l.level + ' · ' + l.name, l.nameEn, 'accent') +
+      NX.kpi('المستوى', 'L' + l.level + ' · ' + l.name, 'محسوب من XP الموثّق', 'accent') +
       NX.kpi('إجمالي XP', xp, 'من إنجازات موثّقة') +
       NX.kpi('XP للمستوى التالي', l.next ? l.xpToNext : '—', l.next ? ('إلى L' + l.next.level + ' · ' + l.next.name) : 'أعلى مستوى') +
       NX.kpi('مهام مكتملة', done.length, 'من ' + tasks.length + ' مهمة') +
@@ -263,7 +263,7 @@ NX.register('employee', {
 
     html += '<div class="grid g-2-1 mt"><div class="card"><div class="card-h"><h3>تقدّم المستوى</h3></div>' +
       '<div class="row"><span class="level-chip">L' + l.level + ' ' + NX.esc(l.name) + '</span>' +
-      '<span class="right small muted">' + xp + ' XP' + (l.next ? ' / ' + l.next.minXp : '') + '</span></div>' +
+      '<span class="right small muted">' + xp + (l.next ? ' من ' + l.next.minXp : '') + ' XP</span></div>' +
       '<div class="xp-bar mt-s"><i style="width:' + l.pct + '%"></i></div>' +
       '<div class="divider"></div>' +
       '<div class="kv"><dt>القسم</dt><dd>' + NX.esc(e.department) + '</dd>' +
