@@ -729,3 +729,6 @@ html[data-theme="light"] .chip.on { color:#fff }
 .room { text-align:right; justify-content:flex-start }
 .room-top { justify-content:flex-start }
 .room-name { text-align:right }
+.lvl-wrap { max-height:320px; overflow:auto; border:1px solid var(--line); border-radius:var(--radius-sm) }
+.lvl-wrap .tbl { margin:0; min-width:0 }
+.lvl-wrap .tbl td, .lvl-wrap .tbl th { padding:6px 8px }

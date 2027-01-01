@@ -180,11 +180,11 @@ NX.register('settings', {
     let html = '<div class="page-head"><div><h1>الإعدادات</h1><div class="sub">عتبات الخبرة، حالة التكاملات، البيانات، والرمز</div></div></div>';
 
     html += '<div class="grid g2"><div class="card"><div class="card-h"><h3>عتبات المستويات (XP)</h3></div>' +
-      '<table class="tbl"><thead><tr><th>المستوى</th><th>الاسم</th><th>الحد الأدنى XP</th></tr></thead><tbody>' +
+      '<div class="lvl-wrap"><table class="tbl"><thead><tr><th>المستوى</th><th>الاسم</th><th>الحد الأدنى XP</th></tr></thead><tbody>' +
       s.levels.map(function (l, i) {
-        return '<tr><td>L' + l.level + '</td><td class="small">' + NX.esc(l.name) + ' · ' + NX.esc(l.nameEn) + '</td>' +
+        return '<tr><td>L' + l.level + '</td><td class="small">' + NX.esc(l.name) + '</td>' +
           '<td><input type="number" min="0" data-lvl="' + i + '" value="' + l.minXp + '" style="width:110px;padding:5px 8px;border:1px solid var(--line);border-radius:8px"></td></tr>';
-      }).join('') + '</tbody></table>' +
+      }).join('') + '</tbody></table></div>' +
       '<button class="btn primary mt-s" data-act="saveLevels">حفظ العتبات</button>' +
       '<div class="hint mt-s">تغيير العتبات يعيد حساب مستويات الجميع من نفس معاملات XP المحفوظة.</div></div>';
 
@@ -219,7 +219,7 @@ NX.register('settings', {
       '<dt>آخر تقرير أُرسل</dt><dd id="lastReportLine">' + (NX.cloud && NX.cloud.lastReport ? NX.fmtDateTime(NX.cloud.lastReport) : 'لم يُسجَّل إرسال بعد') + '</dd>' +
       '<dt>الترقية التلقائية</dt><dd>' + (s.allowAutoPromotion ? 'مفعّلة' : 'ممنوعة — كل ترقية تحتاج قرار المالك') + '</dd>' +
       '<dt>XP بدون دليل</dt><dd>' + (s.requireEvidenceForXp ? 'ممنوعة' : 'مسموحة') + '</dd></div>' +
-      '<div class="small muted mt-s">التقرير يُبنى من العمل المسجّل فعليًا في الشركة وتُجهّزه مهمة مجدولة يوميًا الساعة 12:00 بتوقيت القاهرة. البريد غير موصول بعد: البريد محفوظ لتفعيله لاحقًا، والتقرير اليومي يُسلَّم لك في محادثتك مع Instinct.</div></div>';
+      '<div class="small muted mt-s">التقرير يُبنى من العمل المسجّل فعليًا في الشركة، ويُجهّزه تشغيل مجدول يوميًا الساعة 12:00 بتوقيت القاهرة (تشغيل الموظفين منفصل ويعمل 09:00). التسليم بالبريد مفعّل ويعمل من حساب الشركة؛ ولا يظهر وقت إرسال حتى يُسجَّل إرسال فعلي. تصل نسخة أيضًا في محادثتك مع Instinct.</div></div>';
 
     return html;
   }

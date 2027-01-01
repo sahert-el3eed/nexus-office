@@ -208,7 +208,7 @@ NX.register('knowledge', {
     }
     list.sort(function (a, b) { return (b.date || b.ts || '').localeCompare(a.date || a.ts || ''); });
 
-    let html = '<div class="page-head"><div><h1>NEXUS COMPANY INTELLIGENCE</h1>' +
+    let html = '<div class="page-head"><div><h1>ذكاء الشركة</h1>' +
       '<div class="sub">قاعدة معرفة الشركة: بحث، تصنيفات، وسوم، مصادر، تواريخ، ونسبة لكل موظف</div></div>' +
       '<div class="spacer"></div><button class="btn primary" data-act="newKnowledge">+ إضافة معرفة</button></div>';
 
