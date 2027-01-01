@@ -23,13 +23,13 @@ NX.register('hr', {
 
     html += '<div class="grid g2">' +
       '<div class="card"><div class="card-h"><h3>التقييمات الشهرية</h3></div>' +
-      (evals.length ? '<table class="tbl"><thead><tr><th>الموظف</th><th>الشهر</th><th>الدرجة</th><th></th></tr></thead><tbody>' +
-        evals.slice(0, 20).map(function (v) {
+      (evals.length ? evals.slice(0, 20).map(function (v) {
           const e = NX.personById(v.employeeId);
-          return '<tr><td class="small">' + NX.esc(e ? e.name : '—') + '</td><td class="small">' + NX.esc(NX.monthLabel(v.month)) + '</td>' +
-            '<td><strong>' + v.total + '</strong> / 100</td>' +
-            '<td><button class="btn sm" data-act="openEval" data-id="' + NX.attr(v.id) + '">تفاصيل</button></td></tr>';
-        }).join('') + '</tbody></table>' : NX.empty('لا تقييمات بعد')) + '</div>' +
+          return '<div class="list-row"><div class="lr-main"><div class="lr-title">' + NX.esc(e ? e.name : '—') + '</div>' +
+            '<div class="lr-sub">' + NX.esc(NX.monthLabel(v.month)) + '</div></div>' +
+            '<span class="lr-score">' + v.total + ' / 100</span>' +
+            '<button class="btn sm" data-act="openEval" data-id="' + NX.attr(v.id) + '">تفاصيل</button></div>';
+        }).join('') : NX.empty('لا تقييمات بعد')) + '</div>' +
       '<div class="card"><div class="card-h"><h3>خطط التطوير</h3></div>' +
       (plans.length ? plans.slice(0, 12).map(function (p) {
         const e = NX.personById(p.employeeId);

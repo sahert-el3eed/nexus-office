@@ -716,3 +716,16 @@ html[data-theme="light"] .chip.on { color:#fff }
   border-radius:6px; padding:0 5px; flex:0 0 auto; font-variant-numeric:tabular-nums }
 .room { background-image:none; background:var(--white); min-height:96px }
 .room.on { border-color:var(--blue); box-shadow:0 0 0 1px var(--blue), 0 6px 18px rgba(0,0,0,.25) }
+
+/* ===== صفوف قوائم موحّدة ===== */
+.list-row { display:flex; align-items:center; gap:9px; padding:9px 11px; border:1px solid var(--line);
+  border-radius:var(--radius-sm); background:var(--white); margin-bottom:6px; text-align:right; flex-wrap:wrap }
+.list-row:hover { border-color:var(--blue-line) }
+.list-row .lr-main { flex:1 1 55%; min-width:0 }
+.list-row .lr-title { font-size:13px; font-weight:600; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.list-row .lr-sub { font-size:11px; color:var(--grey-2); margin-top:2px }
+.list-row .lr-score { font-size:13px; font-weight:700; color:var(--ink); font-variant-numeric:tabular-nums; flex:0 0 auto }
+/* محاذاة غرف المقر */
+.room { text-align:right; justify-content:flex-start }
+.room-top { justify-content:flex-start }
+.room-name { text-align:right }
