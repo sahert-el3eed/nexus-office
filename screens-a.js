@@ -72,6 +72,53 @@ NX.register('dashboard', {
       });
       html += '</div>';
     }
+    /* ===== عمل اليوم: يُقرأ كما هو من مستند العمل الذي يكتبه تشغيل الموظفين ===== */
+    const w = NX.store && NX.store.aiToday;
+    const KIND_AR = { comment: 'تعليق المدير', summary: 'ملخص المدير', problem: 'مشكلة رصدها المدير', nomination: 'ترشيح' };
+    const ROLE_AR = { ideas: 'أفكار', review: 'مراجعة' };
+    if (w && w.date) {
+      html += '<div class="card mt"><div class="card-h"><h3>عمل اليوم</h3><div class="spacer"></div>' +
+        '<span class="xs muted">' + NX.esc(NX.fmtDate(w.date)) + (w.runId ? ' · تشغيل ' + NX.esc(w.runId) : '') + '</span></div>';
+      const dir = w.director;
+      if (dir && dir.kind) {
+        const body = (dir.comment && dir.comment.text) ? dir.comment.text
+          : (dir.summary && dir.summary.text) ? dir.summary.text
+          : dir.problem ? String(dir.problem.title || '') + (dir.problem.reason ? ' — ' + dir.problem.reason : '')
+          : dir.nomination ? String(dir.nomination.employeeName || '') + (dir.nomination.reason ? ' — ' + dir.nomination.reason : '')
+          : '';
+        html += '<div class="dir-panel"><div class="dir-head"><b>السيد حازم — ' + NX.esc(KIND_AR[dir.kind] || dir.kind) + '</b>' +
+          (dir.atText ? '<span class="xs muted">' + NX.esc(dir.atText) + '</span>' : '') + '</div>' +
+          (body ? '<p class="dir-text">' + NX.nl2br(NX.esc(body)) + '</p>' : '') +
+          '<div class="xs muted">نموذج ' + NX.esc(dir.model || '—') + ' · ليس اعتمادًا، القرار لك' +
+          (dir.comment && dir.comment.taskId ? ' · على المهمة ' + NX.esc(dir.comment.taskId) : '') + '</div></div>';
+      }
+      (w.entries || []).forEach(function (en) {
+        const text = String(en.text || '');
+        html += '<details class="dlv"><summary><span class="badge-i b-completed">' + NX.esc(ROLE_AR[en.role] || en.role || 'مخرج') + '</span> ' +
+          '<strong>' + NX.esc(en.employeeName || '') + '</strong>' +
+          '<span class="xs muted"> · ' + NX.esc(en.topic || '') + ' · ' + NX.esc(en.model || '—') + ' · ' + text.length + ' حرفًا</span></summary>' +
+          '<div class="dlv-body">' + NX.nl2br(NX.esc(text)) + '</div>' +
+          '<div class="xs muted">' + NX.esc(en.atText || '') + (en.employeeId ? ' · ' + NX.esc(en.employeeId) : '') + '</div></details>';
+      });
+      (w.inactiveEmployees || []).forEach(function (ie) {
+        html += '<div class="list-row"><div class="lr-main"><div class="lr-title">' + NX.esc(ie.name || ie.id) + '</div>' +
+          '<div class="lr-sub">' + NX.esc(ie.reason || '') + '</div></div>' +
+          '<span class="badge-i b-critical">لا مخرج آلي</span></div>';
+      });
+      const asg = w.assignment;
+      if (asg && asg.skip) {
+        html += '<div class="note small mt-s">الإسناد: ' + NX.esc(asg.skip) + (asg.atText ? ' (' + NX.esc(asg.atText) + ')' : '') + '</div>';
+      } else if (asg && asg.taskId) {
+        html += '<div class="note small mt-s">الإسناد: المهمة ' + NX.esc(asg.taskId) + ' إلى ' + NX.esc(asg.employeeId || '') +
+          (asg.atText ? ' · ' + NX.esc(asg.atText) : '') + '</div>';
+      }
+      if (w.privacy && w.privacy.note) html += '<div class="xs muted mt-s">' + NX.esc(w.privacy.note) + '</div>';
+      html += '</div>';
+    } else {
+      html += '<div class="card mt"><div class="card-h"><h3>عمل اليوم</h3></div>' +
+        NX.empty('لا مستند عمل لهذا اليوم بعد — يكتبه تشغيل الموظفين 09:00 القاهرة، ويظهر هنا كما هو.', '◇') + '</div>';
+    }
+
     /* حالة التقرير: ثلاثة أوقات منفصلة، والجدولة ليست وقت الإرسال */
     const rep = NX.store.dailyReport || { status: 'idle' };
     if (rep.status && rep.status !== 'idle') {
